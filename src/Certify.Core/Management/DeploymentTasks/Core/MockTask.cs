@@ -16,6 +16,8 @@ namespace Certify.Providers.DeploymentTasks.Core
             {
                 Id = "Certify.Providers.DeploymentTasks.Mock",
                 Title = "Mock Task",
+                ProviderCategoryId = DeploymentTaskProviderCategories.Other,
+                Icon = "wait",
                 IsExperimental = true,
                 UsageType = DeploymentProviderUsage.Any,
                 SupportedContexts = DeploymentContextType.LocalAsService,

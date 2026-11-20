@@ -80,6 +80,11 @@ namespace Certify.Models.Config
     public class DeploymentProviderDefinition : ProviderDefinition
     {
         /// <summary>
+        /// Stable icon name used by clients to render this task type.
+        /// </summary>
+        public string? Icon { get; set; }
+
+        /// <summary>
         /// Default title for a new task of this type
         /// </summary>
         public string? DefaultTitle { get; set; } = string.Empty;
@@ -110,5 +115,68 @@ namespace Certify.Models.Config
         public bool RequiresManagementHub { get; set; }
 
         public const string RequiresManagementHubMessage = "This task requires an instance joined to Certify Management Hub.";
+    }
+
+    public static class DeploymentTaskProviderCategories
+    {
+        public const string WebServers = "web-servers";
+        public const string Windows = "windows";
+        public const string Vaults = "vaults";
+        public const string Cloud = "cloud";
+        public const string LoadBalancers = "load-balancers";
+        public const string Firewalls = "firewalls";
+        public const string Files = "files";
+        public const string Automation = "automation";
+        public const string Other = "other";
+
+        private static readonly Dictionary<string, string> Titles = new()
+        {
+            [WebServers] = "Web and application servers",
+            [Windows] = "Microsoft Windows services",
+            [Vaults] = "Secrets vaults",
+            [Cloud] = "Cloud services",
+            [LoadBalancers] = "Load balancers and application delivery",
+            [Firewalls] = "Firewalls and VPN gateways",
+            [Files] = "Certificate files",
+            [Automation] = "Scripts, webhooks and services",
+            [Other] = "Other tasks"
+        };
+
+        public static readonly IReadOnlyList<string> Order =
+        [
+            WebServers,
+            Windows,
+            Vaults,
+            Cloud,
+            LoadBalancers,
+            Firewalls,
+            Files,
+            Automation,
+            Other
+        ];
+
+        public static string GetTitle(string? categoryId) =>
+            categoryId != null && Titles.TryGetValue(categoryId, out var title) ? title : Titles[Other];
+
+        public static int GetOrder(string? categoryId)
+        {
+            if (categoryId == null)
+            {
+                return Order.Count;
+            }
+
+            var index = 0;
+            foreach (var category in Order)
+            {
+                if (category == categoryId)
+                {
+                    return index;
+                }
+
+                index++;
+            }
+
+            return Order.Count;
+        }
     }
 }

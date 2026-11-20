@@ -65,7 +65,52 @@
                     SelectedValuePath="Key" />
             </StackPanel>
         </DataTemplate>
+        <utils:DeploymentTaskIconConverter x:Key="DeploymentTaskIconConverter" />
         <utils:StoredCredentialOptionsConverter x:Key="StoredCredentialOptionsConverter" />
+        <Style x:Key="DeploymentTaskCardButton" TargetType="{x:Type Button}">
+            <Setter Property="Background" Value="{DynamicResource MahApps.Brushes.Gray10}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MahApps.Brushes.Gray7}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border
+                            x:Name="CardBorder"
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="5"
+                            SnapsToDevicePixels="True">
+                            <ContentPresenter
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource MahApps.Brushes.Gray9}" />
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource MahApps.Brushes.Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource MahApps.Brushes.Accent4}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource MahApps.Brushes.Accent}" />
+                                <Setter TargetName="CardBorder" Property="BorderThickness" Value="2" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="CardBorder" Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <DataTemplate x:Key="ProviderStoredCredentialParameter">
             <StackPanel
                 Margin="0,8,0,0"
@@ -116,66 +161,113 @@
                 Style="{StaticResource Instructions}"
                 Text="To begin, select a task type to configure." />
 
+            <TextBox
+                Margin="8,8,8,0"
+                Controls:TextBoxHelper.ClearTextButton="True"
+                Controls:TextBoxHelper.Watermark="Search task types..."
+                Text="{Binding TaskTypeSearch, UpdateSourceTrigger=PropertyChanged}" />
 
-
-            <ScrollViewer Height="300" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer
+                Margin="0,4,0,0"
+                MaxHeight="300"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
                 <ItemsControl
                     x:Name="TaskTypes"
-                    Margin="16"
-                    ItemsSource="{Binding DeploymentProviders}">
+                    Margin="8"
+                    ItemsSource="{Binding DeploymentProviderGroups}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock
+                                    Margin="4,8,4,6"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Text="{Binding Title}" />
+                                <ItemsControl ItemsSource="{Binding Providers}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button
+                                                MinHeight="68"
+                                                Margin="3"
+                                                HorizontalAlignment="Stretch"
+                                                Style="{StaticResource DeploymentTaskCardButton}"
+                                                Click="TaskTypeSelection_Click">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="44" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
 
-                            <DockPanel Margin="8,8,8,8">
-                                <Button
-                                    Width="80"
-                                    Height="32"
-                                    Click="TaskTypeSelection_Click"
-                                    CommandParameter="{Binding}"
-                                    DockPanel.Dock="Left">
-                                    <StackPanel Orientation="Horizontal">
-                                        <fa:ImageAwesome
-                                            HorizontalAlignment="Center"
-                                            VerticalAlignment="Center"
-                                            Foreground="{DynamicResource MahApps.Brushes.Accent}"
-                                            Icon="PlayCircleOutline" />
-                                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center">Select</TextBlock>
-                                    </StackPanel>
-                                </Button>
-                                <StackPanel Margin="16,0,0,0" DockPanel.Dock="Left">
-                                    <TextBlock FontWeight="SemiBold" Text="{Binding Title}" />
+                                                    <Border
+                                                        Width="38"
+                                                        Height="38"
+                                                        Padding="8"
+                                                        HorizontalAlignment="Left"
+                                                        VerticalAlignment="Top"
+                                                        Background="{DynamicResource MahApps.Brushes.Accent4}"
+                                                        CornerRadius="6">
+                                                        <fa:ImageAwesome
+                                                            Foreground="{DynamicResource MahApps.Brushes.Accent}"
+                                                            Icon="{Binding Icon, Converter={StaticResource DeploymentTaskIconConverter}}" />
+                                                    </Border>
 
-
-                                    <StackPanel HorizontalAlignment="Stretch" Orientation="Horizontal">
-                                        <TextBlock
-                                            DockPanel.Dock="Left"
-                                            Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
-                                            Text="{Binding Description}" />
-
-                                        <StackPanel
-                                            HorizontalAlignment="Right"
-                                            Orientation="Horizontal"
-                                            Visibility="{Binding IsExperimental, Converter={StaticResource ResourceKey=BoolToVisConverter}}">
-                                            <fa:ImageAwesome
-                                                Height="16"
-                                                Margin="8,-8"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                Foreground="{DynamicResource ValidationSummaryColor5}"
-                                                Icon="Flask"
-                                                ToolTip="Experimental" />
-
-                                        </StackPanel>
-                                    </StackPanel>
-
-                                </StackPanel>
-                            </DockPanel>
-
+                                                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                                        <TextBlock
+                                                            FontWeight="SemiBold"
+                                                            Text="{Binding Title}"
+                                                            TextWrapping="Wrap" />
+                                                        <TextBlock
+                                                            Margin="0,3,0,0"
+                                                            Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
+                                                            Text="{Binding Description}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            TextWrapping="Wrap" />
+                                                        <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                                                            <Border
+                                                                Margin="0,0,5,0"
+                                                                Padding="5,1"
+                                                                BorderBrush="{DynamicResource MahApps.Brushes.Accent}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="3"
+                                                                ToolTip="Requires Certify Management Hub or an instance joined to one"
+                                                                Visibility="{Binding RequiresManagementHub, Converter={StaticResource ResourceKey=BoolToVisConverter}}">
+                                                                <TextBlock
+                                                                    FontSize="10"
+                                                                    FontWeight="SemiBold"
+                                                                    Foreground="{DynamicResource MahApps.Brushes.Accent}"
+                                                                    Text="Management Hub" />
+                                                            </Border>
+                                                            <Border
+                                                                Padding="5,1"
+                                                                BorderBrush="{DynamicResource ValidationSummaryColor5}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="3"
+                                                                Visibility="{Binding IsExperimental, Converter={StaticResource ResourceKey=BoolToVisConverter}}">
+                                                                <TextBlock
+                                                                    FontSize="10"
+                                                                    FontWeight="SemiBold"
+                                                                    Foreground="{DynamicResource ValidationSummaryColor5}"
+                                                                    Text="Experimental" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
 
+            <TextBlock
+                Margin="8,4,8,16"
+                Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
+                Text="No task types match your search."
+                Visibility="{Binding HasNoDeploymentProviderMatches, Converter={StaticResource ResourceKey=BoolToVisConverter}}" />
 
         </StackPanel>
 

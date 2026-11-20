@@ -25,6 +25,8 @@ namespace Certify.Providers.DeploymentTasks.Core
             {
                 Id = "Certify.Providers.DeploymentTasks.IIS",
                 Title = "Deploy to IIS (Local Machine)",
+                ProviderCategoryId = DeploymentTaskProviderCategories.WebServers,
+                Icon = "windows",
                 Description = "Deploy certificate to one or more local IIS sites",
                 UsageType = DeploymentProviderUsage.Disabled,
                 IsExperimental = true,

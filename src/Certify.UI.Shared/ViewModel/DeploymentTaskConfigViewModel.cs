@@ -41,6 +41,7 @@ namespace Certify.UI.ViewModel
 
         public DeploymentProviderDefinition DeploymentProvider { get; set; }
         public ObservableCollection<ProviderParameter> EditableParameters { get; set; }
+        public string TaskTypeSearch { get; set; } = string.Empty;
 
         public ManagedCertificate ParentManagedCertificate => _appViewModel.SelectedItem;
 
@@ -175,6 +176,30 @@ namespace Certify.UI.ViewModel
                     || (EditAsPostRequestTask == false && p.UsageType == DeploymentProviderUsage.PreRequest)
                     || (EditAsPostRequestTask == true && p.UsageType == DeploymentProviderUsage.PostRequest)
                     ));
+
+        [DependsOn(nameof(TaskTypeSearch))]
+        public IReadOnlyList<DeploymentProviderGroupViewModel> DeploymentProviderGroups
+        {
+            get
+            {
+                var search = TaskTypeSearch?.Trim();
+                var providers = DeploymentProviders.Where(provider =>
+                    string.IsNullOrWhiteSpace(search)
+                    || provider.Title.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || provider.Description?.Contains(search, StringComparison.OrdinalIgnoreCase) == true
+                    || DeploymentTaskProviderCategories.GetTitle(provider.ProviderCategoryId).Contains(search, StringComparison.OrdinalIgnoreCase));
+
+                return providers
+                    .OrderBy(provider => DeploymentTaskProviderCategories.GetOrder(provider.ProviderCategoryId))
+                    .ThenBy(provider => provider.Title)
+                    .GroupBy(provider => DeploymentTaskProviderCategories.GetTitle(provider.ProviderCategoryId))
+                    .Select(group => new DeploymentProviderGroupViewModel(group.Key, group.ToList()))
+                    .ToList();
+            }
+        }
+
+        [DependsOn(nameof(TaskTypeSearch))]
+        public bool HasNoDeploymentProviderMatches => !DeploymentProviderGroups.Any();
 
         private ICollectionView _filteredCredentials;
         public ICollectionView FilteredCredentials
@@ -470,5 +495,17 @@ namespace Certify.UI.ViewModel
 
             return new ActionResult("OK", true);
         }
+    }
+
+    public class DeploymentProviderGroupViewModel
+    {
+        public DeploymentProviderGroupViewModel(string title, IReadOnlyList<DeploymentProviderDefinition> providers)
+        {
+            Title = title;
+            Providers = providers;
+        }
+
+        public string Title { get; }
+        public IReadOnlyList<DeploymentProviderDefinition> Providers { get; }
     }
 }

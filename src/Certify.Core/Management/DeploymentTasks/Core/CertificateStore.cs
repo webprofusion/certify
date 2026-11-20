@@ -22,6 +22,8 @@ namespace Certify.Providers.DeploymentTasks.Core
                 Id = "Certify.Providers.DeploymentTasks.CertificateStore",
                 Title = "Deploy to Certificate Store (Local Machine)",
                 DefaultTitle = "Store Certificate",
+                ProviderCategoryId = DeploymentTaskProviderCategories.Windows,
+                Icon = "windows",
                 IsExperimental = false,
                 UsageType = DeploymentProviderUsage.PostRequest,
                 Description = "[NOTE: not normally required as cert is stored automatically by standard auto deployment.] This task stores the certificate in the local Certificate Store with custom name.",

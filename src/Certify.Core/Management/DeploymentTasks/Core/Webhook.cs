@@ -27,6 +27,8 @@ namespace Certify.Providers.DeploymentTasks.Core
             {
                 Id = "Certify.Providers.DeploymentTasks.Webhook",
                 Title = "Webhook",
+                ProviderCategoryId = DeploymentTaskProviderCategories.Automation,
+                Icon = "webhook",
                 IsExperimental = false,
                 Description = "Call a custom webhook on renewal success or failure",
                 SupportedContexts = DeploymentContextType.LocalAsService,
