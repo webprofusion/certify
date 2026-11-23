@@ -633,6 +633,48 @@ namespace Certify.Server.Hub.Api.Controllers
         }
 
         /// <summary>
+        /// Check a deployment task the caller has submitted to validate, as it would be checked if they saved it: the
+        /// managed item it belongs to must be within their scope, and only an administrator may add or change a task which
+        /// runs a program. The task is checked as part of the item, replacing the task with the same id if the item has one.
+        /// </summary>
+        /// <returns>null when the caller may proceed, otherwise the response to return</returns>
+        internal async Task<IActionResult?> CheckSubmittedDeploymentTask(
+            ICertifyInternalApiClient internalApiClient,
+            ManagementAPI mgmtAPI,
+            string resourceActionId,
+            string? instanceId,
+            Certify.Models.Utils.DeploymentTaskValidationInfo? info)
+        {
+            if (info?.ManagedCertificate == null || info.TaskConfig == null)
+            {
+                return Problem(detail: "The managed item and the task to validate are both required.", statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var item = info.ManagedCertificate;
+            var task = info.TaskConfig;
+
+            var existingPre = item.PreRequestTasks?.FirstOrDefault(t => t.Id == task.Id);
+            var existingPost = item.PostRequestTasks?.FirstOrDefault(t => t.Id == task.Id);
+
+            if (existingPre != null)
+            {
+                item.PreRequestTasks![item.PreRequestTasks.IndexOf(existingPre)] = task;
+            }
+            else if (existingPost != null)
+            {
+                item.PostRequestTasks![item.PostRequestTasks.IndexOf(existingPost)] = task;
+            }
+            else
+            {
+                item.PostRequestTasks ??= [];
+                item.PostRequestTasks.Add(task);
+            }
+
+            return await CheckSubmittedManagedItemInScope(internalApiClient, mgmtAPI, resourceActionId, instanceId, item)
+                ?? await CheckSubmittedManagedItemProgramExecution(internalApiClient, mgmtAPI, instanceId, item);
+        }
+
+        /// <summary>
         /// Check a managed challenge the caller has submitted to save: that it is within their scope, and that it adds or
         /// changes no program execution settings unless they are an administrator. Managed challenges run on the hub.
         /// </summary>

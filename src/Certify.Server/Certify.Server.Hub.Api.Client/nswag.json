@@ -57,6 +57,7 @@
         "Certify.Models.API",
         "Certify.Models.Providers",
         "Certify.Models.Util",
+        "Certify.Models.Utils",
         "Certify.Models.Hub",
         "Certify.Models.Config.Migration",
         "Certify.Shared",

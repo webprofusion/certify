@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Certify.Client;
 using Certify.Models;
 using Certify.Models.Hub;
+using Certify.Models.Utils;
 using Certify.Server.Hub.Api.Controllers;
 using Certify.Server.Hub.Api.Middleware;
 using Certify.Server.Hub.Api.Services;
@@ -356,6 +357,45 @@ namespace Certify.Core.Tests.Unit
             AssertNotSent(harness, ManagementHubCommands.TestManagedItemConfiguration);
         }
 
+        [TestMethod]
+        [Description("A task naming an existing item outside the caller's scope is not validated")]
+        public async Task ValidateDeploymentTask_ExistingItemOutsideScope_IsNotFound()
+        {
+            var harness = new Harness(tagScopes: [Production]);
+
+            var info = new DeploymentTaskValidationInfo(Item(OutsideId, "www.example.org"), new Certify.Config.DeploymentTaskConfig { Id = "task-1", TaskTypeId = "certify.export" });
+
+            AssertNotFound(await harness.DeploymentTasks().ValidateDeploymentTask(InstanceId, info));
+            AssertNotSent(harness, ManagementHubCommands.ValidateDeploymentTask);
+        }
+
+        [TestMethod]
+        [Description("A task for an item within the caller's scope is validated by the instance")]
+        public async Task ValidateDeploymentTask_WithinScope_IsSentToTheInstance()
+        {
+            var harness = new Harness(domainRules: ["*.example.com"]);
+
+            var info = new DeploymentTaskValidationInfo(Item(WithinId, "www.example.com"), new Certify.Config.DeploymentTaskConfig { Id = "task-1", TaskTypeId = "certify.export" });
+
+            Assert.IsInstanceOfType<OkObjectResult>(await harness.DeploymentTasks().ValidateDeploymentTask(InstanceId, info));
+            CollectionAssert.Contains(harness.SentCommands, ManagementHubCommands.ValidateDeploymentTask);
+        }
+
+        [TestMethod]
+        [Description("A caller who is not an administrator cannot validate a task which runs a program, as they could not save it")]
+        public async Task ValidateDeploymentTask_NonAdminProgramTask_IsForbidden()
+        {
+            var harness = new Harness();
+
+            var programTask = WithProgramTask(Item(WithinId, "www.example.com")).PostRequestTasks!.First();
+            var info = new DeploymentTaskValidationInfo(Item(WithinId, "www.example.com"), programTask);
+
+            var result = await harness.DeploymentTasks().ValidateDeploymentTask(InstanceId, info);
+
+            Assert.AreEqual(StatusCodes.Status403Forbidden, ((ObjectResult)result).StatusCode);
+            AssertNotSent(harness, ManagementHubCommands.ValidateDeploymentTask);
+        }
+
         private static ManagedCertificate WithProgramTask(ManagedCertificate item)
         {
             item.PostRequestTasks =
@@ -687,6 +727,9 @@ namespace Certify.Core.Tests.Unit
 
                     case ManagementHubCommands.TestManagedItemConfiguration:
                         return Serialize(new List<StatusMessage>());
+
+                    case ManagementHubCommands.ValidateDeploymentTask:
+                        return Serialize(new List<Certify.Models.Config.ActionResult>());
 
                     case ManagementHubCommands.GetManagedItemRenewalPreview:
                     case ManagementHubCommands.ExecuteDeploymentTask:

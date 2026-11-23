@@ -59,6 +59,7 @@ namespace Certify.Models.Hub
         public const string GetDeploymentProviders = "GetDeploymentProviders";
         public const string GetDeploymentProviderDefinition = "GetDeploymentProviderDefinition";
         public const string ExecuteDeploymentTask = "ExecuteDeploymentTask";
+        public const string ValidateDeploymentTask = "ValidateDeploymentTask";
 
         public const string GetTargetServiceTypes = "GetTargetServiceTypes";
         public const string GetTargetServiceItems = "GetTargetServiceItems";

@@ -1405,6 +1405,16 @@ namespace Certify.Management
 
                 val = await PerformDeploymentTask(null, managedCertificateIdArg.Value, taskIdArg.Value, isPreviewOnly: false, skipDeferredTasks: false, forceTaskExecution: false);
             }
+            else if (arg.CommandType == ManagementHubCommands.ValidateDeploymentTask)
+            {
+                var args = JsonSerializer.Deserialize<KeyValuePair<string, string>[]>(arg.Value, JsonOptions.DefaultJsonSerializerOptions);
+                var infoArg = args.FirstOrDefault(a => a.Key == "info");
+                var info = JsonSerializer.Deserialize<Models.Utils.DeploymentTaskValidationInfo>(infoArg.Value, JsonOptions.DefaultJsonSerializerOptions);
+
+                val = info?.TaskConfig == null
+                    ? new List<ActionResult> { new ActionResult("The task to validate is missing.", false) }
+                    : await ValidateDeploymentTask(info.ManagedCertificate, info.TaskConfig);
+            }
             else if (arg.CommandType == ManagementHubCommands.GetTargetIPAddresses)
             {
                 val = await GetTargetIPAddresses();

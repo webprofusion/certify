@@ -980,6 +980,22 @@ namespace Certify.Server.Hub.Api.Services
         }
 
         /// <summary>
+        /// Validates a deployment task configuration on the target instance, using the task provider's own checks.
+        /// </summary>
+        /// <param name="instanceId">The target instance identifier.</param>
+        /// <param name="info">The managed certificate (which may not be saved yet) and the task configuration to validate.</param>
+        /// <param name="currentAuthContext">The current authentication context.</param>
+        /// <returns>The validation results; any result which is not a success describes a problem with the task.</returns>
+        public async Task<ICollection<ActionResult>?> ValidateDeploymentTask(string instanceId, Certify.Models.Utils.DeploymentTaskValidationInfo info, AuthContext? currentAuthContext)
+        {
+            var args = new KeyValuePair<string, string>[] {
+                        new("instanceId", instanceId),
+                        new("info", JsonSerializer.Serialize(info))
+                    };
+            return await PerformInstanceCommandTaskWithResult<ICollection<ActionResult>>(instanceId, args, ManagementHubCommands.ValidateDeploymentTask);
+        }
+
+        /// <summary>
         /// Executes a deployment task for the specified managed certificate on the target instance.
         /// </summary>
         /// <param name="instanceId">The target instance identifier.</param>

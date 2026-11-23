@@ -1115,6 +1115,23 @@ namespace Certify.SourceGenerators
                 },
                 new()
                 {
+                    OperationName = "ValidateDeploymentTask",
+                    OperationMethod = HttpPost,
+                    Comment = "Validate a deployment task configuration for a managed certificate, which may not be saved yet, using the task provider's own checks",
+                    UseManagementAPI = true,
+                    PublicAPIController = "DeploymentTask",
+                    PublicAPIRoute = "{instanceId}/validate",
+                    ReturnType = "ICollection<Certify.Models.Config.ActionResult>",
+                    Params = new Dictionary<string, string>
+                    {
+                        { "instanceId", "string" },
+                        { "info", GetFormattedTypeName(typeof(Certify.Models.Utils.DeploymentTaskValidationInfo)) }
+                    },
+                    RequiredPermissions = [new(ResourceTypes.ManagedItem, StandardResourceActions.ManagedItemUpdate)],
+                    ScopeCheck = "CheckSubmittedDeploymentTask(_client, _mgmtAPI, \"{action}\", instanceId, info)"
+                },
+                new()
+                {
                     OperationName = "AddManagedCertificate",
                     OperationMethod = HttpPost,
                     Comment = "Add or update a managed certificate using a simplified public request model",
