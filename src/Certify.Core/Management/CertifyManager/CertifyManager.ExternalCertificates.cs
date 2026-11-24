@@ -837,6 +837,17 @@ namespace Certify.Management
             };
         }
 
+        internal const string RejoinHubToReissueSecretAdvice = "In the management hub, use Rejoin Hub on this managed instance to issue it a new secret, then try again.";
+
+        /// <summary>
+        /// A request which names this instance but carries no signature. A hub holding a secret for the instance
+        /// refuses it, and the instance cannot recover by itself: the hub only replaces a secret for a request signed
+        /// with it
+        /// </summary>
+        private static bool IsUnsignedInstanceRequest(HubApiRequestContext requestContext)
+            => !string.IsNullOrWhiteSpace(requestContext.HubAssignedInstanceId)
+               && string.IsNullOrWhiteSpace(requestContext.RequestAuthSecret);
+
         /// <summary>
         /// Describe a failed hub API call by the reason the hub gave in its problem details. A hub which gave none
         /// (an older hub reports a source it could not reach as a bare 404) is described by its raw response, which
@@ -932,6 +943,14 @@ namespace Certify.Management
                     IsSuccess = true,
                     HasUpdate = false,
                     SourceVersion = sourceConfig.LastSourceVersion
+                };
+            }
+            catch (ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Unauthorized && IsUnsignedInstanceRequest(requestContext))
+            {
+                return new ExternalCertificateFetchResult
+                {
+                    IsSuccess = false,
+                    Message = $"ManagementHub source returned 401: this instance has no request auth secret for the hub, so it cannot sign its requests. {RejoinHubToReissueSecretAdvice}"
                 };
             }
             catch (ApiException ex)
@@ -1282,6 +1301,16 @@ namespace Certify.Management
                                 "CreateManagementHubRequestContext: refreshed request auth secret for managed instance security principal {hubAssignedInstanceId} before calling {hubApiBase}.",
                                 hubAssignedInstanceId,
                                 hubApiBase);
+                        }
+                        else
+                        {
+                            // the hub only issues a secret to an unsigned joincheck when it holds none for the instance,
+                            // so it still holds the one this instance has lost and will refuse its unsigned requests
+                            _serviceLog?.Warning(
+                                "CreateManagementHubRequestContext: managed instance {hubAssignedInstanceId} has no request auth secret and {hubApiBase} did not issue one, so requests to the hub are unsigned. {advice}",
+                                hubAssignedInstanceId,
+                                hubApiBase,
+                                RejoinHubToReissueSecretAdvice);
                         }
 
                         hubAssignedInstanceId = _serverConfig?.HubAssignedInstanceId ?? joinCheck.Result.HubAssignedInstanceId;

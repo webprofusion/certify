@@ -106,6 +106,50 @@ namespace Certify.Core.Tests.Unit
         }
 
         [TestMethod]
+        public async Task ValidateAsync_UnsignedRequestForInstanceWithSecretAdvisesRejoin()
+        {
+            var client = new Mock<ICertifyInternalApiClient>(MockBehavior.Strict);
+            client.Setup(c => c.GetHubManagedInstance("instance-1", It.IsAny<AuthContext>()))
+                .ReturnsAsync(new ManagedInstanceInfo
+                {
+                    Id = "instance-1",
+                    InstanceId = "instance-1",
+                    RequestAuthSecretHash = ManagedInstanceRequestAuth.DeriveSecretHash(ManagedInstanceRequestAuth.GenerateSecret()),
+                    SecurityPrincipalId = "sp-1"
+                });
+
+            var validator = new ManagedInstanceRequestAuthValidator(client.Object, NullLogger<ManagedInstanceRequestAuthValidator>.Instance);
+            var context = CreateRequestContext("/api/v1/certificate/download", string.Empty, timestamp: null, signature: null, bodyHash: null);
+
+            var result = await validator.ValidateAsync(context.Request);
+
+            Assert.IsFalse(result.IsSuccess);
+            Assert.AreEqual(ManagedInstanceRequestAuthValidator.UnsignedRequestMessage, result.Message);
+        }
+
+        [TestMethod]
+        public async Task ValidateAsync_SignedRequestMissingTimestampNamesTheHeader()
+        {
+            var client = new Mock<ICertifyInternalApiClient>(MockBehavior.Strict);
+            client.Setup(c => c.GetHubManagedInstance("instance-1", It.IsAny<AuthContext>()))
+                .ReturnsAsync(new ManagedInstanceInfo
+                {
+                    Id = "instance-1",
+                    InstanceId = "instance-1",
+                    RequestAuthSecretHash = ManagedInstanceRequestAuth.DeriveSecretHash(ManagedInstanceRequestAuth.GenerateSecret()),
+                    SecurityPrincipalId = "sp-1"
+                });
+
+            var validator = new ManagedInstanceRequestAuthValidator(client.Object, NullLogger<ManagedInstanceRequestAuthValidator>.Instance);
+            var context = CreateRequestContext("/api/v1/certificate/download", string.Empty, timestamp: null, signature: "c2lnbmF0dXJl", bodyHash: null);
+
+            var result = await validator.ValidateAsync(context.Request);
+
+            Assert.IsFalse(result.IsSuccess);
+            Assert.AreEqual("X-Certify-Timestamp header is required.", result.Message);
+        }
+
+        [TestMethod]
         public async Task ValidateAsync_RejectsStaleTimestamp()
         {
             var secret = ManagedInstanceRequestAuth.GenerateSecret();

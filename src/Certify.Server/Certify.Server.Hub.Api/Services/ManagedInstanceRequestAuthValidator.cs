@@ -23,6 +23,8 @@ namespace Certify.Server.Hub.Api.Services
         /// </summary>
         public const string AllowLegacyUnsignedRequestsConfigKey = "ManagedInstanceRequestAuth:AllowLegacyUnsignedRequests";
 
+        public const string UnsignedRequestMessage = "The request was not signed, but the hub holds a request auth secret for this managed instance. In the management hub, use Rejoin Hub on the instance to issue it a new secret.";
+
         private readonly ICertifyInternalApiClient _client;
         private readonly ILogger<ManagedInstanceRequestAuthValidator> _logger;
         private readonly bool _allowLegacyUnsignedRequests;
@@ -80,13 +82,22 @@ namespace Certify.Server.Hub.Api.Services
             }
 
             var timestamp = request.Headers[ManagedInstanceRequestAuth.TimestampHeaderName].ToString();
+            var signature = request.Headers[ManagedInstanceRequestAuth.SignatureHeaderName].ToString();
+
+            if (string.IsNullOrWhiteSpace(timestamp) && string.IsNullOrWhiteSpace(signature))
+            {
+                // the instance has lost its secret, or never kept the one it was issued, and cannot be issued another
+                // until the hub forgets this one
+                _logger.LogWarning("Managed instance request auth failed for {instanceId}: the request was not signed, but the hub holds a request auth secret for this instance. Use Rejoin Hub on the instance to issue it a new one.", instanceId);
+                return Fail(UnsignedRequestMessage);
+            }
+
             if (string.IsNullOrWhiteSpace(timestamp))
             {
                 _logger.LogWarning("Managed instance request auth failed for {instanceId}: missing {headerName} header.", instanceId, ManagedInstanceRequestAuth.TimestampHeaderName);
                 return Fail("X-Certify-Timestamp header is required.");
             }
 
-            var signature = request.Headers[ManagedInstanceRequestAuth.SignatureHeaderName].ToString();
             if (string.IsNullOrWhiteSpace(signature))
             {
                 _logger.LogWarning("Managed instance request auth failed for {instanceId}: missing {headerName} header.", instanceId, ManagedInstanceRequestAuth.SignatureHeaderName);

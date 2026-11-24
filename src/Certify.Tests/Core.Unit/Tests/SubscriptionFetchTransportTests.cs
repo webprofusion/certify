@@ -268,6 +268,34 @@ namespace Certify.Tests.Core.Unit.Tests
             Assert.AreEqual($"ManagementHub source returned 404: {body}", result.Message, "The trace id is what finds the request in the hub log");
         }
 
+        [TestMethod, Description("An instance with no request auth secret is told to rejoin when the hub refuses its unsigned request")]
+        public async Task UnsignedRequestRefusedByTheHubAdvisesRejoin()
+        {
+            var transport = Responding(() => new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                Content = new StringContent(
+                    "{\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"X-Certify-Timestamp header is required.\"}",
+                    Encoding.UTF8,
+                    "application/problem+json")
+            });
+
+            // the instance holds no secret, and the joincheck it makes to refresh one is refused like the download
+            var manager = CreateManager(transport);
+            SetPrivateField(manager, "_mgmtHubRequestAuthSecret", null);
+            SetPrivateField(manager, "_credentialsManager", new Moq.Mock<ICredentialsManager>().Object);
+            SetPrivateField(manager, "_serverConfig", new Certify.Shared.ServiceConfig { HubAssignedInstanceId = "subscriber-instance" });
+
+            var result = await Fetch(manager, CreateSubscription());
+
+            var download = transport.Requests.Last();
+            Assert.AreEqual("subscriber-instance", download.SingleHeader(ManagedInstanceRequestAuth.HubAssignedIdHeaderName));
+            Assert.IsFalse(download.HasHeader(ManagedInstanceRequestAuth.SignatureHeaderName), "With no secret the request goes unsigned");
+
+            Assert.IsFalse(result.IsSuccess);
+            Assert.Contains("401", result.Message);
+            Assert.Contains("Rejoin Hub", result.Message, "The instance cannot recover by itself, so the operator is told what to do");
+        }
+
         [TestMethod, Description("A hub error reports the status rather than being taken as no update")]
         public async Task HubErrorIsAFailedFetch()
         {
