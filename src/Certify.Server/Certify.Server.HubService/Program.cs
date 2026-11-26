@@ -204,6 +204,10 @@ if (File.Exists(hubSettings))
     }
 }
 
+// hosted services start in registration order, so this is registered first: the integrated primary instance must be
+// initialized before the other hosted services and the web server (which starts after all hosted services) use it
+builder.Services.AddHostedService<HubCoreStartupService>();
+
 // if windows, run as service, otherwise run as console app
 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 {
@@ -492,60 +496,13 @@ AddSystemStatusItem(
     description: "Hub API docs available at /api/docs"
 );
 
-// configure initialization of UI status hub, backend management hub etc
-
-var externalSubscriberNotificationService = app.Services.GetRequiredService<ExternalSubscriberNotificationService>();
-
-// setup signalr message forwarding, message received from internal service will be resent to our connected clients via our own SignalR hub
-var statusReporting = new UserInterfaceStatusHubReporting(app.Services.GetRequiredService<UserInterfaceStatusBroadcaster>());
-
-var certifyManager = app.Services.GetRequiredService<ICertifyManager>();
-
-certifyManager.EnableManagementHubBackend(isDirectHubBackend: true);
-
-// wire up status reporting before init, so that diagnostics raised during startup (such as the data store being
-// unreachable) reach connected clients
-certifyManager.SetStatusReporting(statusReporting);
-
-// initialize the CertifyManager instance, this includes initial setup of hub assigned instance id
-await certifyManager.Init();
-
-var hubStateProvider = app.Services.GetRequiredService<IInstanceManagementStateProvider>();
-
-// inform the management hub of our assigned backend instance id, so we can tell when we are interacting with the mgmt hub vs a normal instance.
-// Set before the direct client, which sends the activity held during init straight away.
-hubStateProvider.SetManagementHubInstanceId(certifyManager.GetManagedInstanceInfo().InstanceId);
-
-// setup direct management client, this tells the primary backend CertifyManager instance to talk directly to the management hub instead of via SignalR
-var directServerClient = app.Services.GetRequiredService<IManagementServerClient>();
-
-certifyManager.SetDirectManagementClient(directServerClient);
-
-statusReporting.OnRequestProgressStateUpdated += (RequestProgressState state) =>
-{
-
-};
-
-statusReporting.OnManagedCertificateUpdated += (ManagedCertificate item) =>
-{
-    if (item.InstanceId != null)
-    {
-        var previousManagedCertificate = hubStateProvider.GetManagedInstanceItems().TryGetValue(item.InstanceId, out var instanceItems)
-            ? instanceItems.Items?.FirstOrDefault(i => string.Equals(i.Id, item.Id, StringComparison.OrdinalIgnoreCase))
-            : null;
-
-        hubStateProvider.UpdateCachedManagedInstanceItem(item.InstanceId, item);
-
-        if (externalSubscriberNotificationService.HasManagedCertificateVersionChanged(previousManagedCertificate, item))
-        {
-            _ = externalSubscriberNotificationService.NotifyExternalSubscribersOfManagedItemUpdateAsync(item);
-        }
-    }
-};
-
-// start the server and watch for shutdown signals
+// start the server and watch for shutdown signals. The integrated primary instance is initialized by
+// HubCoreStartupService as the host starts, before the other hosted services and the web server.
 
 app.Start();
+
+var certifyManager = app.Services.GetRequiredService<ICertifyManager>();
+var hubStateProvider = app.Services.GetRequiredService<IInstanceManagementStateProvider>();
 
 app.Logger.LogInformation($"Server started {string.Join(";", app.Urls)}");
 
