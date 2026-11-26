@@ -675,6 +675,40 @@ namespace Certify.Server.Hub.Api.Controllers
         }
 
         /// <summary>
+        /// Check an import of an externally managed certificate: the external item must be within the caller's scope, and
+        /// only an administrator may import one whose migration creates tasks or DNS providers which run a program or
+        /// script, as they could not add those to a managed certificate themselves. The instance builds the item, so it is
+        /// asked for the preview of what the import would create.
+        /// </summary>
+        /// <returns>null when the caller may proceed, otherwise the response to return</returns>
+        internal async Task<IActionResult?> CheckExternalItemImport(
+            ICertifyInternalApiClient internalApiClient,
+            ManagementAPI mgmtAPI,
+            string resourceActionId,
+            string instanceId,
+            string managedCertId,
+            Certify.Models.Config.Migration.ExternalMigrationRequest? request)
+        {
+            var outOfScope = await CheckManagedItemInScope(internalApiClient, mgmtAPI, resourceActionId, instanceId, managedCertId);
+
+            if (outOfScope != null || await PrincipalAccess.IsAdministrator(internalApiClient, CurrentAuthContext))
+            {
+                return outOfScope;
+            }
+
+            var plan = await mgmtAPI.PreviewExternalItemMigration(instanceId, managedCertId, request, CurrentAuthContext);
+
+            if (plan == null)
+            {
+                return Problem(
+                    detail: "The instance did not describe what this import would create, so it was not started. Try again.",
+                    statusCode: StatusCodes.Status409Conflict);
+            }
+
+            return await CheckProgramExecutionSettingsAllowed(internalApiClient, ProgramExecutionSettings.AddsOrChanges(existing: null, plan.ProposedItem));
+        }
+
+        /// <summary>
         /// Check a managed challenge the caller has submitted to save: that it is within their scope, and that it adds or
         /// changes no program execution settings unless they are an administrator. Managed challenges run on the hub.
         /// </summary>

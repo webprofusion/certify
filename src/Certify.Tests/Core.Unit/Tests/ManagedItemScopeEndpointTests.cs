@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Certify.Client;
 using Certify.Models;
+using Certify.Models.Config.Migration;
 using Certify.Models.Hub;
 using Certify.Models.Utils;
 using Certify.Server.Hub.Api.Controllers;
@@ -396,6 +397,50 @@ namespace Certify.Core.Tests.Unit
             AssertNotSent(harness, ManagementHubCommands.ValidateDeploymentTask);
         }
 
+        [TestMethod]
+        [Description("A caller who is not an administrator cannot import an external certificate whose migration creates a task which runs a program")]
+        public async Task PerformExternalItemImport_NonAdminPlanRunsProgram_IsForbidden()
+        {
+            var harness = new Harness { MigrationPlanRunsProgram = true };
+
+            var result = await harness.Hub().PerformExternalItemImport(InstanceId, WithinId, new ExternalMigrationRequest());
+
+            Assert.AreEqual(StatusCodes.Status403Forbidden, ((ObjectResult)result).StatusCode);
+            AssertNotSent(harness, ManagementHubCommands.PerformExternalItemImport);
+        }
+
+        [TestMethod]
+        [Description("A caller who is not an administrator can import an external certificate whose migration runs no program")]
+        public async Task PerformExternalItemImport_NonAdminPlanWithoutProgram_IsSentToTheInstance()
+        {
+            var harness = new Harness();
+
+            Assert.IsInstanceOfType<OkObjectResult>(await harness.Hub().PerformExternalItemImport(InstanceId, WithinId, new ExternalMigrationRequest()));
+            CollectionAssert.Contains(harness.SentCommands, ManagementHubCommands.PerformExternalItemImport);
+        }
+
+        [TestMethod]
+        [Description("An administrator can import an external certificate whose migration creates a task which runs a program")]
+        public async Task PerformExternalItemImport_AdminPlanRunsProgram_IsSentToTheInstance()
+        {
+            var harness = new Harness { MigrationPlanRunsProgram = true };
+            harness.Client.Setup(c => c.GetSecurityPrincipalAssignedRoles(CallerId, It.IsAny<AuthContext>()))
+                .ReturnsAsync(new List<AssignedRole> { new() { Id = "ar-admin", RoleId = StandardRoles.Administrator.Id, SecurityPrincipalId = CallerId } });
+
+            Assert.IsInstanceOfType<OkObjectResult>(await harness.Hub().PerformExternalItemImport(InstanceId, WithinId, new ExternalMigrationRequest()));
+            CollectionAssert.Contains(harness.SentCommands, ManagementHubCommands.PerformExternalItemImport);
+        }
+
+        [TestMethod]
+        [Description("An external certificate outside the caller's scope is not imported")]
+        public async Task PerformExternalItemImport_OutsideScope_IsNotFound()
+        {
+            var harness = new Harness(tagScopes: [Production]);
+
+            AssertNotFound(await harness.Hub().PerformExternalItemImport(InstanceId, OutsideId, new ExternalMigrationRequest()));
+            AssertNotSent(harness, ManagementHubCommands.PerformExternalItemImport);
+        }
+
         private static ManagedCertificate WithProgramTask(ManagedCertificate item)
         {
             item.PostRequestTasks =
@@ -623,7 +668,13 @@ namespace Certify.Core.Tests.Unit
             /// </summary>
             public List<ItemTag> InstanceTags { get; } = [];
 
+            /// <summary>
+            /// Whether the instance's migration preview proposes an item with a task which runs a program
+            /// </summary>
+            public bool MigrationPlanRunsProgram { get; set; }
+
             private readonly ManagementAPI _mgmtApi;
+            private readonly IInstanceManagementStateProvider _stateProvider;
 
             public Harness(List<string>? domainRules = null, List<TagScope>? tagScopes = null, bool cacheItems = true)
             {
@@ -687,6 +738,8 @@ namespace Certify.Core.Tests.Unit
                         };
                     });
 
+                _stateProvider = stateProvider.Object;
+
                 _mgmtApi = new ManagementAPI(
                     stateProvider.Object,
                     new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>().Object,
@@ -731,6 +784,13 @@ namespace Certify.Core.Tests.Unit
                     case ManagementHubCommands.ValidateDeploymentTask:
                         return Serialize(new List<Certify.Models.Config.ActionResult>());
 
+                    case ManagementHubCommands.PreviewExternalItemMigration:
+                        var proposed = Item("proposed", "www.example.com");
+                        return Serialize(new ExternalMigrationPlan { SourceItemId = Arg("managedCertId") ?? "", ProposedItem = MigrationPlanRunsProgram ? WithProgramTask(proposed) : proposed });
+
+                    case ManagementHubCommands.PerformExternalItemImport:
+                        return Serialize(new ExternalMigrationResult(true, "Imported") { ManagedCertificateId = "imported" });
+
                     case ManagementHubCommands.GetManagedItemRenewalPreview:
                     case ManagementHubCommands.ExecuteDeploymentTask:
                         return Serialize(new List<ActionStep>());
@@ -745,6 +805,9 @@ namespace Certify.Core.Tests.Unit
 
             public PreviewController Previews()
                 => WithCaller(new PreviewController(NullLogger<PreviewController>.Instance, Client.Object, _mgmtApi));
+
+            public HubController Hub()
+                => WithCaller(new HubController(NullLogger<CertificateController>.Instance, Client.Object, _stateProvider, _mgmtApi));
 
             public DeploymentTaskController DeploymentTasks()
                 => WithCaller(new DeploymentTaskController(NullLogger<DeploymentTaskController>.Instance, Client.Object, _mgmtApi));

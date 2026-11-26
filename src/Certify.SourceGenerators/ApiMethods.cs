@@ -426,7 +426,7 @@ namespace Certify.SourceGenerators
                     ReturnType = GetFormattedTypeName(typeof(Models.Config.Migration.ExternalMigrationResult)),
                     Params = new Dictionary<string, string> { { "instanceId", "string" }, { "managedCertId", "string" }, { "request", GetFormattedTypeName(typeof(Models.Config.Migration.ExternalMigrationRequest)) } },
                     RequiredPermissions = [new(ResourceTypes.ManagedItem, StandardResourceActions.ManagedItemUpdate)],
-                    ManagedItemIdParam = "managedCertId"
+                    ScopeCheck = "CheckExternalItemImport(_client, _mgmtAPI, \"{action}\", instanceId, managedCertId, request)"
                 },
                 new()
                 {
