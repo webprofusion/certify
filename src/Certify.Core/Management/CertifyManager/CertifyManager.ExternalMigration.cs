@@ -843,7 +843,7 @@ namespace Certify.Management
             foreach (var challenge in challenges.ToList())
             {
                 if (challenge.ChallengeType != SupportedChallengeTypes.CHALLENGE_TYPE_DNS
-                    || !string.IsNullOrWhiteSpace(challenge.ZoneId)
+                    || !string.IsNullOrWhiteSpace(GetChallengeZoneId(challenge))
                     || string.IsNullOrWhiteSpace(challenge.ChallengeCredentialKey))
                 {
                     continue;
@@ -891,12 +891,45 @@ namespace Certify.Management
                         challenges.Add(target);
                     }
 
-                    target.ZoneId = zone.Key.ZoneId;
+                    SetChallengeZoneId(target, zone.Key.ZoneId);
                     target.DomainMatch = byZone.Count > 1 || !string.IsNullOrWhiteSpace(challenge.DomainMatch) ? string.Join(";", zone.Value) : challenge.DomainMatch;
 
                     steps.Add(new ActionStep("Validation", "DNS zone resolved", $"{zone.Key.Name} for {string.Join(", ", zone.Value)}"));
                     first = false;
                 }
+            }
+        }
+
+        private const string ZoneIdParameterKey = "zoneid";
+
+        /// <summary>
+        /// The zone a challenge is set to use. A challenge with a zoneid parameter uses that, whatever its ZoneId property
+        /// holds, as the DNS challenge does
+        /// </summary>
+        internal static string? GetChallengeZoneId(CertRequestChallengeConfig challenge)
+        {
+            var parameter = challenge.Parameters?.FirstOrDefault(p => p.Key == ZoneIdParameterKey);
+
+#pragma warning disable CS0618 // Type or member is obsolete
+            return parameter != null ? parameter.Value : challenge.ZoneId;
+#pragma warning restore CS0618 // Type or member is obsolete
+        }
+
+        /// <summary>
+        /// Set the zone a challenge uses, in its zoneid parameter where it has one: the DNS challenge reads the parameter
+        /// in preference to the ZoneId property, so a parameter left empty would hide a zone set on the property alone
+        /// </summary>
+        internal static void SetChallengeZoneId(CertRequestChallengeConfig challenge, string? zoneId)
+        {
+#pragma warning disable CS0618 // Type or member is obsolete
+            challenge.ZoneId = zoneId;
+#pragma warning restore CS0618 // Type or member is obsolete
+
+            var parameter = challenge.Parameters?.FirstOrDefault(p => p.Key == ZoneIdParameterKey);
+
+            if (parameter != null)
+            {
+                parameter.Value = zoneId;
             }
         }
 

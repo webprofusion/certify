@@ -150,6 +150,27 @@ namespace Certify.Tests.Core.Unit.Tests
         }
 
         [TestMethod]
+        public void ResolvedZoneIsSetInTheZoneIdParameter()
+        {
+            var challenge = new CertRequestChallengeConfig
+            {
+                Parameters = [new ProviderParameter { Key = "zoneid" }, new ProviderParameter { Key = "propagationdelay", Value = "60" }]
+            };
+
+            Assert.IsNull(CertifyManager.GetChallengeZoneId(challenge), "An empty zoneid parameter means no zone, whatever the property holds");
+
+            CertifyManager.SetChallengeZoneId(challenge, "zone-1");
+
+            Assert.AreEqual("zone-1", challenge.Parameters.Single(p => p.Key == "zoneid").Value, "The DNS challenge reads the parameter in preference to the property");
+            Assert.AreEqual("zone-1", CertifyManager.GetChallengeZoneId(challenge));
+
+            var withoutParameter = new CertRequestChallengeConfig();
+            CertifyManager.SetChallengeZoneId(withoutParameter, "zone-2");
+
+            Assert.AreEqual("zone-2", CertifyManager.GetChallengeZoneId(withoutParameter));
+        }
+
+        [TestMethod]
         public void IdentifiersMatchTheLongestZone()
         {
             var root = new DnsZone { Name = "example.com", ZoneId = "1" };
