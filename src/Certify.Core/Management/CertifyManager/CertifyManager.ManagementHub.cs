@@ -310,6 +310,7 @@ namespace Certify.Management
 
                 _serverConfig.ManagementServerHubAPI = string.Empty;
                 _serverConfig.ManagementServerHubEndpoint = string.Empty;
+                _serverConfig.ManagementHubLastConnected = null;
                 SharedUtils.ServiceConfigManager.StoreUpdatedAppServiceConfig(_serverConfig);
             }
             finally
@@ -903,6 +904,8 @@ namespace Certify.Management
                 _managementServerClient.SendInstanceInfo(Guid.NewGuid(), isCommandResponse: false);
 
                 _serviceLog.Debug("Heartbeat sent to Management Hub");
+
+                RecordManagementHubConnected();
             }
             catch (Exception ex)
             {
@@ -916,6 +919,28 @@ namespace Certify.Management
                     hasWarning: true
                 );
             }
+        }
+
+        /// <summary>
+        /// How often the time of the last hub connection is saved while connected
+        /// </summary>
+        private static readonly TimeSpan _hubLastConnectedSaveInterval = TimeSpan.FromHours(1);
+
+        /// <summary>
+        /// Note that this instance is connected to its management hub now, saved at most once per interval
+        /// </summary>
+        private void RecordManagementHubConnected()
+        {
+            var now = DateTimeOffset.UtcNow;
+            var lastConnected = _serverConfig.ManagementHubLastConnected;
+
+            if (lastConnected != null && now - lastConnected.Value < _hubLastConnectedSaveInterval)
+            {
+                return;
+            }
+
+            _serverConfig.ManagementHubLastConnected = now;
+            SharedUtils.ServiceConfigManager.StoreUpdatedAppServiceConfig(_serverConfig);
         }
 
         public ManagedInstanceInfo GetManagedInstanceInfo()

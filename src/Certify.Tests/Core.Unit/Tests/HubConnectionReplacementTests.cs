@@ -60,7 +60,10 @@ namespace Certify.Tests.Core.Unit.Tests
             SetPrivateField(manager, "_serverConfig", new Certify.Shared.ServiceConfig
             {
                 ManagementServerHubAPI = hubApi,
-                ManagementServerHubEndpoint = CertifyManager.DefaultMgmtHubEndpoint
+                ManagementServerHubEndpoint = CertifyManager.DefaultMgmtHubEndpoint,
+
+                // recently recorded, so a heartbeat does not save this config over the real service config
+                ManagementHubLastConnected = DateTimeOffset.UtcNow
             });
 
             // a current token lets a connection be started without asking the hub for one

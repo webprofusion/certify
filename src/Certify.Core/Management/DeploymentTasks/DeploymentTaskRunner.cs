@@ -155,7 +155,7 @@ namespace Certify.Core.Management.DeploymentTasks
 
                         if (provider?.GetDefinition()?.RequiresManagementHub == true && _context?.IsManagementHubAvailable != true)
                         {
-                            RecordTaskSetupFailure(steps, taskConfig, DeploymentProviderDefinition.RequiresManagementHubMessage, log);
+                            RecordTaskSetupFailure(steps, taskConfig, _context?.ManagementHubUnavailableMessage ?? DeploymentProviderDefinition.RequiresManagementHubMessage, log);
                             continue;
                         }
 

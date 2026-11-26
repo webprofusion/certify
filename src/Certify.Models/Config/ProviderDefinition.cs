@@ -115,6 +115,8 @@ namespace Certify.Models.Config
         public bool RequiresManagementHub { get; set; }
 
         public const string RequiresManagementHubMessage = "This task requires an instance joined to Certify Management Hub.";
+
+        public const string ManagementHubNotConnectedMessage = "Management Hub not connected. This task requires an instance which has connected to Certify Management Hub within the last 30 days.";
     }
 
     public static class DeploymentTaskProviderCategories

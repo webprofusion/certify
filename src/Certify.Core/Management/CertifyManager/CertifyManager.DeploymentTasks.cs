@@ -373,16 +373,48 @@ namespace Certify.Management
         {
             PowershellExecutionPolicy = _serverConfig.PowershellExecutionPolicy,
             UseModernPFXAlgs = CoreAppSettings.Current.UseModernPFXAlgs,
-            IsManagementHubAvailable = IsManagementHubAvailable()
+            ManagementHubUnavailableMessage = GetManagementHubUnavailableMessage()
         };
 
         /// <summary>
-        /// True if this instance is a Management Hub or is joined to one
+        /// How long an instance joined to a hub may go without connecting to it before tasks which require the hub stop running
         /// </summary>
-        private bool IsManagementHubAvailable() => _isMgtmHubBackend
-            || _isDirectMgmtHubBackend
-            || _serverConfig.IsManagementHub
-            || !string.IsNullOrWhiteSpace(_serverConfig.ManagementServerHubAPI);
+        internal static readonly TimeSpan ManagementHubConnectionGracePeriod = TimeSpan.FromDays(30);
+
+        /// <summary>
+        /// Why tasks which require a Management Hub can't run on this instance, or null if they can
+        /// </summary>
+        private string? GetManagementHubUnavailableMessage()
+        {
+            var isManagementHub = _isMgtmHubBackend || _isDirectMgmtHubBackend || _serverConfig.IsManagementHub;
+            var isJoined = !string.IsNullOrWhiteSpace(ResolveManagementHubUri().Api);
+            var isConnected = _managementServerClient?.IsConnected() == true;
+
+            if (!isManagementHub && isJoined && (isConnected || _serverConfig.ManagementHubLastConnected == null))
+            {
+                // joined before connection times were recorded, the grace period starts now
+                RecordManagementHubConnected();
+            }
+
+            return GetManagementHubUnavailableMessage(isManagementHub, isJoined, isConnected, _serverConfig.ManagementHubLastConnected, DateTimeOffset.UtcNow);
+        }
+
+        internal static string? GetManagementHubUnavailableMessage(bool isManagementHub, bool isJoined, bool isConnected, DateTimeOffset? lastConnected, DateTimeOffset now)
+        {
+            if (isManagementHub || (isJoined && isConnected))
+            {
+                return null;
+            }
+
+            if (!isJoined)
+            {
+                return DeploymentProviderDefinition.RequiresManagementHubMessage;
+            }
+
+            return lastConnected == null || now - lastConnected.Value <= ManagementHubConnectionGracePeriod
+                ? null
+                : DeploymentProviderDefinition.ManagementHubNotConnectedMessage;
+        }
 
         /// <summary>
         /// Perform validation for a specific deployment task configuration
@@ -395,9 +427,9 @@ namespace Certify.Management
 
             var provider = DeploymentTaskProviderFactory.Create(taskConfig.TaskTypeId.ToLower(), _pluginManager.DeploymentTaskProviders);
 
-            if (provider?.GetDefinition()?.RequiresManagementHub == true && !IsManagementHubAvailable())
+            if (provider?.GetDefinition()?.RequiresManagementHub == true && GetManagementHubUnavailableMessage() is string hubUnavailableMessage)
             {
-                return new List<ActionResult> { new ActionResult(DeploymentProviderDefinition.RequiresManagementHubMessage, false) };
+                return new List<ActionResult> { new ActionResult(hubUnavailableMessage, false) };
             }
 
             Dictionary<string, string> credentials = null;
