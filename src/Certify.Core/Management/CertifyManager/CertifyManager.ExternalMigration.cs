@@ -307,18 +307,53 @@ namespace Certify.Management
             }
             catch (Exception exp)
             {
-                var restored = await source.RestoreSourceItem(info.SourceItemId);
-                _serviceLog?.Error(exp, "External migration cut over failed for {name} [{id}], source restored: {restored}", item.Name, item.Id, restored.Message);
+                SourceChangeResult restored;
+
+                try
+                {
+                    restored = await source.RestoreSourceItem(info.SourceItemId);
+                }
+                catch (Exception restoreExp)
+                {
+                    restored = new SourceChangeResult(false, restoreExp.Message);
+                }
+
+                _serviceLog?.Error(exp, "External migration cut over failed for {name} [{id}], source restored: {isRestored} {restored}", item.Name, item.Id, restored.IsSuccess, restored.Message);
+
+                if (!restored.IsSuccess)
+                {
+                    // the source stays disabled, so the items already cut over keep renewing here rather than being left
+                    // with nothing renewing them
+                    return new ExternalMigrationResult(false, $"Cut over failed: {exp.Message} The {info.SourceProviderTitle} source is disabled and could not be restored: {restored.Message} Check which of the certificates from this entry have auto renewal on here, then cut over again or restore the source by hand.") { ManagedCertificateId = item.Id, State = info.State };
+                }
+
+                var notUndone = new List<string>();
 
                 foreach (var member in stored)
                 {
                     member.IncludeInAutoRenew = false;
                     member.MigrationInfo!.State = ExternalMigrationState.Tested;
                     member.MigrationInfo.DateCutOver = null;
-                    await StoreManagedCertificate(member);
+
+                    try
+                    {
+                        await StoreManagedCertificate(member);
+                    }
+                    catch (Exception undoExp)
+                    {
+                        _serviceLog?.Error(undoExp, "External migration cut over of {name} [{id}] could not be undone", member.Name, member.Id);
+                        notUndone.Add(member.Name ?? member.Id ?? "");
+                    }
                 }
 
-                return new ExternalMigrationResult(false, $"Cut over failed and the source was restored: {exp.Message}") { ManagedCertificateId = item.Id };
+                var message = $"Cut over failed and the source was restored: {exp.Message}";
+
+                if (notUndone.Any())
+                {
+                    message += $" Auto renewal could not be turned off again here for {string.Join(", ", notUndone)}, so turn it off on {(notUndone.Count == 1 ? "that item" : "those items")} while {info.SourceProviderTitle} renews {(notUndone.Count == 1 ? "it" : "them")}.";
+                }
+
+                return new ExternalMigrationResult(false, message) { ManagedCertificateId = item.Id, State = info.State };
             }
 
             await RefreshExternalManagedCertificateCache();
