@@ -56,7 +56,7 @@ namespace Certify.Models.Hub
     /// </summary>
     public class BrandingSettings
     {
-        public const int MaxSystemTitleLength = 20;
+        public const int MaxSystemTitleLength = 50;
 
         /// <summary>
         /// Name the hub UI shows for this hub in place of "Management Hub", e.g. "Our Cert Manager". It is also shown on the

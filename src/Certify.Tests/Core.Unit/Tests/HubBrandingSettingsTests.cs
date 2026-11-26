@@ -21,9 +21,9 @@ namespace Certify.Tests.Core.Unit.Tests
 
         [TestMethod]
         [DataRow("Our Cert Manager", true)]
-        [DataRow("Twenty Chars Exactly", true)]
-        [DataRow("  Twenty   Chars Exactly  ", true)]
-        [DataRow("Twenty One Characters", false)]
+        [DataRow("MegaCorp Certificate Managers for Production Sites", true)]
+        [DataRow("  MegaCorp   Certificate Managers for Production Sites  ", true)]
+        [DataRow("MegaCorp Certificate Manager for Production Servers", false)]
         public async Task UpdateHubSettingsLimitsSystemTitleLength(string title, bool expectSaved)
         {
             var manager = new CertifyManager();
