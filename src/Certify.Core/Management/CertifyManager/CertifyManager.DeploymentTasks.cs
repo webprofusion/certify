@@ -409,7 +409,10 @@ namespace Certify.Management
 
             try
             {
-                var execParams = new DeploymentTaskExecutionParams(null, _credentialsManager, managedCertificate, taskConfig, credentials, true, provider?.GetDefinition(), GetDeploymentContext(), CancellationToken.None);
+                // not a preview: this checks the task's settings as it is saved. In a preview providers also try the task
+                // against its target (e.g. signing in to a device), which would stop a task being saved while the target
+                // can't be reached
+                var execParams = new DeploymentTaskExecutionParams(null, _credentialsManager, managedCertificate, taskConfig, credentials, false, provider?.GetDefinition(), GetDeploymentContext(), CancellationToken.None);
                 var validationResult = await provider.Validate(execParams);
                 return validationResult;
             }
