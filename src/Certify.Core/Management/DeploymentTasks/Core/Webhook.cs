@@ -38,7 +38,7 @@ namespace Certify.Providers.DeploymentTasks.Core
                      new ProviderParameter{ Key="url", Name="Webhook URL", IsRequired=true, IsCredential=false , Description="The url for the webhook request" },
                      new ProviderParameter{ Key="method", Name="Http Method", IsRequired=true, IsCredential=false , Description="The http method for the webhook request", OptionsList="GET;POST;", Value="POST" },
                      new ProviderParameter{ Key="contenttype", Name="Content Type", IsRequired=true, IsCredential=false , Description="The http content type header for the webhook request", Value="application/json" },
-                     new ProviderParameter{ Key="contentbody", Name="Content Body", IsRequired=true, IsCredential=false , Description="The http body template for the webhook request" },
+                     new ProviderParameter{ Key="contentbody", Name="Content Body", IsRequired=false, IsCredential=false , Description="The http body template for a POST request, a default body is sent if this is not set" },
                 }
             };
         }
