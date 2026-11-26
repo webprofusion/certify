@@ -12,6 +12,12 @@
         /// able to read the hub settings.
         /// </summary>
         public bool ShowAddJoiningKey { get; set; }
+
+        /// <summary>
+        /// The hub's own name set by an administrator (see <see cref="BrandingSettings.SystemTitle"/>), or null for the
+        /// default. Reported here because the UI shows it before sign in and to users who cannot read the hub settings.
+        /// </summary>
+        public string? SystemTitle { get; set; }
     }
 
     public class HubJoiningInfo

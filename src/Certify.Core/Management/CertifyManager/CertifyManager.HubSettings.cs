@@ -38,6 +38,7 @@ namespace Certify.Management
             settings.Activity ??= new ActivitySettings();
             settings.Subscriptions ??= new SubscriptionSettings();
             settings.InstanceConnections ??= new InstanceConnectionSettings();
+            settings.Branding ??= new BrandingSettings();
 
             _cachedHubSettings = settings;
 
@@ -61,6 +62,14 @@ namespace Certify.Management
             settings.Activity ??= new ActivitySettings();
             settings.Subscriptions ??= new SubscriptionSettings();
             settings.InstanceConnections ??= new InstanceConnectionSettings();
+            settings.Branding ??= new BrandingSettings();
+
+            settings.Branding.SystemTitle = BrandingSettings.NormalizeSystemTitle(settings.Branding.SystemTitle);
+
+            if (settings.Branding.SystemTitle?.Length > BrandingSettings.MaxSystemTitleLength)
+            {
+                return new ActionResult { IsSuccess = false, Message = $"The system title can be at most {BrandingSettings.MaxSystemTitleLength} characters" };
+            }
 
             try
             {

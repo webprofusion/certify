@@ -504,7 +504,9 @@ namespace Certify.Management
 
                 var instanceInfo = GetManagedInstanceInfo();
                 hubInfo.IsLicensed = instanceInfo.License?.StatusCode == LicenseCheckStatusCode.Licensed;
-                hubInfo.ShowAddJoiningKey = (await GetHubSettings()).InstanceConnections.ShowAddJoiningKey;
+                var hubSettings = await GetHubSettings();
+                hubInfo.ShowAddJoiningKey = hubSettings.InstanceConnections.ShowAddJoiningKey;
+                hubInfo.SystemTitle = hubSettings.Branding.SystemTitle;
 
                 var versionInfo = Util.GetAppVersion().ToString();
 

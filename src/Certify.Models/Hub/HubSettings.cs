@@ -44,6 +44,38 @@ namespace Certify.Models.Hub
         /// Settings for managed instance connections to the hub
         /// </summary>
         public InstanceConnectionSettings InstanceConnections { get; set; } = new InstanceConnectionSettings();
+
+        /// <summary>
+        /// Settings for how the hub UI presents itself
+        /// </summary>
+        public BrandingSettings Branding { get; set; } = new BrandingSettings();
+    }
+
+    /// <summary>
+    /// Settings for how the hub UI presents itself
+    /// </summary>
+    public class BrandingSettings
+    {
+        public const int MaxSystemTitleLength = 20;
+
+        /// <summary>
+        /// Name the hub UI shows for this hub in place of "Management Hub", e.g. "Our Cert Manager". It is also shown on the
+        /// sign in page, so anyone who can reach the hub can see it. Not set for the default name.
+        /// </summary>
+        public string? SystemTitle { get; set; }
+
+        /// <summary>
+        /// The title on a single line with surrounding whitespace removed, or null when it is blank
+        /// </summary>
+        public static string? NormalizeSystemTitle(string? title)
+        {
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                return null;
+            }
+
+            return string.Join(" ", title!.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        }
     }
 
     /// <summary>
