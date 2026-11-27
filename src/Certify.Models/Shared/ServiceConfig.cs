@@ -1,5 +1,4 @@
-﻿using System;
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 
 namespace Certify.Shared
 {
@@ -51,12 +50,6 @@ namespace Certify.Shared
         public string ManagementServerHubEndpoint { get; set; } = string.Empty;
         public string HubAssignedInstanceId { get; set; } = string.Empty;
         public bool IsManagementHub { get; set; }
-
-        /// <summary>
-        /// When this instance was last connected to its management hub, saved at most hourly while connected. Tasks
-        /// which require the hub stop running once the instance has gone too long without connecting.
-        /// </summary>
-        public DateTimeOffset? ManagementHubLastConnected { get; set; }
     }
 
     public enum ConfigStatus

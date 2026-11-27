@@ -20,15 +20,9 @@ namespace Certify.Providers.DeploymentTasks
         public bool UseModernPFXAlgs { get; set; }
 
         /// <summary>
-        /// Why tasks which require a Management Hub can't run here, or null if this instance is a hub, or is joined to
-        /// one and has connected to it recently
+        /// True if this instance is a Management Hub or is joined to one, so tasks which require the hub can run
         /// </summary>
-        public string ManagementHubUnavailableMessage { get; set; }
-
-        /// <summary>
-        /// True if tasks which require a Management Hub can run
-        /// </summary>
-        public bool IsManagementHubAvailable => ManagementHubUnavailableMessage == null;
+        public bool IsManagementHubAvailable { get; set; }
     }
 
     public class DeploymentTaskExecutionParams
