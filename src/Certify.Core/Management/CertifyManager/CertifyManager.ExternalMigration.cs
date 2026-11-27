@@ -130,12 +130,12 @@ namespace Certify.Management
 
                 await ResolveMigrationDnsZones(item, result.Steps);
 
-                await EnsureMigrationAccount(source, externalItemId, item, result.Steps);
+                await EnsureMigrationAccount(source, externalItemId, item, plan.SourceCertificateAuthorityId != null, result.Steps);
 
                 string? adoptedThumbprint = null;
                 if (request.AdoptCurrentCertificate && plan.CanAdoptCurrentCertificate)
                 {
-                    adoptedThumbprint = await AdoptSourceCertificate(source, externalItemId, item, result.Steps);
+                    adoptedThumbprint = await AdoptSourceCertificate(source, externalItemId, item, plan.SourceCertificateAuthorityId, result.Steps);
                 }
                 else
                 {
@@ -711,7 +711,8 @@ namespace Certify.Management
                 HttpChallengeServerEnabled = CoreAppSettings.Current.EnableHttpChallengeServer,
                 RenewalIntervalMode = CoreAppSettings.Current.RenewalIntervalMode,
                 RenewalIntervalDays = CoreAppSettings.Current.RenewalIntervalDays,
-                DefaultKeyType = CoreAppSettings.Current.DefaultKeyType
+                DefaultKeyType = CoreAppSettings.Current.DefaultKeyType,
+                DefaultCertificateAuthorityId = CoreAppSettings.Current.DefaultCertificateAuthority ?? StandardCertAuthorities.LETS_ENCRYPT
             };
         }
 
@@ -968,14 +969,23 @@ namespace Certify.Management
         /// Accounts are chosen by CA, so an existing account is used where there is one. Otherwise the source's account is
         /// imported, which keeps the same account for CAA account binding and for EAB CAs
         /// </summary>
-        private async Task EnsureMigrationAccount(ICertificateManagerMigrationSource source, string externalItemId, ManagedCertificate item, List<ActionStep> steps)
+        /// <param name="isSourceCertificateAuthority">false if the item uses another CA than the source's, whose account cannot be imported</param>
+        private async Task EnsureMigrationAccount(ICertificateManagerMigrationSource source, string externalItemId, ManagedCertificate item, bool isSourceCertificateAuthority, List<ActionStep> steps)
         {
             var accounts = await GetAccountRegistrations();
 
-            if (accounts.Any(a => a.CertificateAuthorityId == item.CertificateAuthorityId && a.IsStagingAccount == item.UseStagingMode))
+            // an item without a CA of its own uses the default CA
+            var caId = GetCurrentCAId(item);
+
+            if (accounts.Any(a => a.CertificateAuthorityId == caId && a.IsStagingAccount == item.UseStagingMode))
             {
                 steps.Add(new ActionStep("Account", "Existing account used", "This instance already has an account for this CA, which is used for this item."));
                 return;
+            }
+
+            if (!isSourceCertificateAuthority)
+            {
+                throw new InvalidOperationException("There is no account for the chosen CA here. Add an account for this CA first.");
             }
 
             var account = await source.GetAccount(externalItemId);
@@ -986,7 +996,7 @@ namespace Certify.Management
 
             var added = await AddAccount(new ContactRegistration
             {
-                CertificateAuthorityId = item.CertificateAuthorityId ?? StandardCertAuthorities.LETS_ENCRYPT,
+                CertificateAuthorityId = caId,
                 IsStaging = item.UseStagingMode,
                 EmailAddress = account.EmailAddress,
                 AgreedToTermsAndConditions = true,
@@ -1007,7 +1017,8 @@ namespace Certify.Management
         /// changes until the first renewal here
         /// </summary>
         /// <returns>thumbprint of the adopted certificate, null if none was adopted</returns>
-        private async Task<string?> AdoptSourceCertificate(ICertificateManagerMigrationSource source, string externalItemId, ManagedCertificate item, List<ActionStep> steps)
+        /// <param name="issuingCertificateAuthorityId">the CA here which issued the certificate, null if none here did</param>
+        private async Task<string?> AdoptSourceCertificate(ICertificateManagerMigrationSource source, string externalItemId, ManagedCertificate item, string? issuingCertificateAuthorityId, List<ActionStep> steps)
         {
             var material = await source.GetCurrentCertificate(externalItemId);
 
@@ -1043,7 +1054,7 @@ namespace Certify.Management
             item.RenewalFailureMessage = null;
             item.CertificateRevoked = false;
             item.ARICertificateId = CertUtils.GetARICertIdBase64(leaf);
-            item.CertificateCurrentCA = item.CertificateAuthorityId;
+            item.CertificateCurrentCA = issuingCertificateAuthorityId;
             RecordCurrentCertificateDetails(item, leaf);
 
             steps.Add(new ActionStep("Certificate", "Current certificate adopted", $"Expires {leaf.NotAfter:yyyy-MM-dd}, thumbprint {leaf.Thumbprint}. No new order is needed."));

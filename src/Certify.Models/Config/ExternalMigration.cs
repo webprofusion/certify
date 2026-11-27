@@ -235,6 +235,12 @@ namespace Certify.Models.Config.Migration
         public string? CurrentCertificateThumbprint { get; set; }
 
         /// <summary>
+        /// The CA here which matches the source's ACME server, so issued the current certificate. Null if the source's
+        /// server matches no CA here and another was chosen
+        /// </summary>
+        public string? SourceCertificateAuthorityId { get; set; }
+
+        /// <summary>
         /// Set if this source item has already been imported, to the id of the item created
         /// </summary>
         public string? ExistingMigratedItemId { get; set; }
@@ -556,5 +562,10 @@ namespace Certify.Models.Config.Migration
         /// This instance's default key type
         /// </summary>
         public string? DefaultKeyType { get; set; }
+
+        /// <summary>
+        /// This instance's default CA, which an item without a CA of its own uses
+        /// </summary>
+        public string? DefaultCertificateAuthorityId { get; set; }
     }
 }
