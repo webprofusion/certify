@@ -22,17 +22,11 @@ namespace Certify.Management
                 return false;
             }
 
-            // TODO: inject item manager or move this check out to certify manager
-            var managedCertificates = await itemStore.Find(new Models.ManagedCertificateFilter { StoredCredentialKey = storageKey });
-            if (managedCertificates.Any())
-            {
-                // credential is in use
-                return true;
-            }
-            else
-            {
-                return false;
-            }
+            // the store's StoredCredentialKey filter only matches challenge credentials, while an item can also use a credential
+            // for its PFX password, its deployment tasks or its subscription source
+            var managedCertificates = await itemStore.Find(ManagedCertificateFilter.ALL);
+
+            return managedCertificates.Any(c => c.GetStoredCredentialKeys().Contains(storageKey));
         }
 
         /// <summary>

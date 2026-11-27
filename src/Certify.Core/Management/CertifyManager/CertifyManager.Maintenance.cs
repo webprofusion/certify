@@ -874,13 +874,19 @@ namespace Certify.Management
                         }
                     }
 
+                    var inUseCertificatePaths = managedCerts
+                        .Where(c => !string.IsNullOrWhiteSpace(c.CertificatePath))
+                        .Select(c => c.CertificatePath)
+                        .ToList();
+
+                    var primaryAssetPath = Path.Combine(EnvironmentUtil.EnsuredAppDataPath(), "assets");
+                    if (Directory.Exists(primaryAssetPath))
+                    {
+                        DeleteSupersededPfxFiles(primaryAssetPath, inUseCertificatePaths, keepNewest: 3);
+                    }
+
                     if (mode == CertificateCleanupMode.FullCleanup)
                     {
-                        var inUseCertificatePaths = managedCerts
-                            .Where(c => !string.IsNullOrWhiteSpace(c.CertificatePath))
-                            .Select(c => c.CertificatePath)
-                            .ToList();
-
                         // cleanup old pfx files in asset store(s), if any
                         var assetPath = Path.Combine(EnvironmentUtil.EnsuredAppDataPath(), "certes", "assets");
                         if (Directory.Exists(assetPath))
@@ -927,15 +933,7 @@ namespace Certify.Management
         /// <param name="createdBefore">files created before this are removed</param>
         internal static void DeleteOldCertificateFiles(string assetPath, List<string> ext, IEnumerable<string> inUseCertificatePaths, DateTimeOffset createdBefore)
         {
-            var inUseFiles = new HashSet<string>(
-                inUseCertificatePaths.Select(p => Path.ChangeExtension(Path.GetFullPath(p), null)),
-                StringComparer.OrdinalIgnoreCase);
-
-            var allFiles = Directory.GetFiles(assetPath, "*.*", SearchOption.AllDirectories)
-                 .Where(s => ext.Contains(Path.GetExtension(s)))
-                 .Where(s => !inUseFiles.Contains(Path.ChangeExtension(Path.GetFullPath(s), null)));
-
-            foreach (var f in allFiles)
+            foreach (var f in GetUnusedCertificateFiles(assetPath, ext, inUseCertificatePaths))
             {
                 try
                 {
@@ -948,6 +946,46 @@ namespace Certify.Management
                 }
                 catch { }
             }
+        }
+
+        /// <summary>
+        /// Remove superseded PFX files: in each asset folder, those older than the newest few, other than the current
+        /// certificate of a managed certificate. Managed certificates with the same primary identifier share a folder, so a
+        /// folder's newest files can all belong to other items while an older file is still the current certificate of another.
+        /// </summary>
+        /// <param name="assetPath">folder to clean up, including subfolders</param>
+        /// <param name="inUseCertificatePaths">the certificate paths of all managed certificates</param>
+        /// <param name="keepNewest">the number of the newest PFX files to keep in each folder, in use or not</param>
+        internal static void DeleteSupersededPfxFiles(string assetPath, IEnumerable<string> inUseCertificatePaths, int keepNewest)
+        {
+            var superseded = GetUnusedCertificateFiles(assetPath, new List<string> { ".pfx" }, inUseCertificatePaths, keepNewestPerFolder: keepNewest);
+
+            foreach (var f in superseded)
+            {
+                try
+                {
+                    System.IO.File.Delete(f);
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>
+        /// Certificate files in the asset folder which are not the current certificate of a managed certificate (or a file
+        /// alongside it with the same name), optionally leaving out the newest files of each folder
+        /// </summary>
+        private static IEnumerable<string> GetUnusedCertificateFiles(string assetPath, List<string> ext, IEnumerable<string> inUseCertificatePaths, int keepNewestPerFolder = 0)
+        {
+            var inUseFiles = new HashSet<string>(
+                inUseCertificatePaths.Select(p => Path.ChangeExtension(Path.GetFullPath(p), null)),
+                StringComparer.OrdinalIgnoreCase);
+
+            return Directory.GetFiles(assetPath, "*.*", SearchOption.AllDirectories)
+                 .Where(s => ext.Contains(Path.GetExtension(s)))
+                 .GroupBy(s => Path.GetDirectoryName(s))
+                 .SelectMany(folder => folder.OrderByDescending(System.IO.File.GetCreationTimeUtc).Skip(keepNewestPerFolder))
+                 .Where(s => !inUseFiles.Contains(Path.ChangeExtension(Path.GetFullPath(s), null)))
+                 .ToList();
         }
 
         /// <summary>

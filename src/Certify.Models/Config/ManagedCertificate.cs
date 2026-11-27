@@ -835,6 +835,23 @@ namespace Certify.Models
         }
 
         /// <summary>
+        /// The keys of the stored credentials this item uses: its challenge and task credentials, its PFX password and its subscription source
+        /// </summary>
+        public IEnumerable<string> GetStoredCredentialKeys()
+        {
+            var tasks = (PreRequestTasks ?? Enumerable.Empty<DeploymentTaskConfig>()).Concat(PostRequestTasks ?? Enumerable.Empty<DeploymentTaskConfig>());
+
+            return (RequestConfig?.Challenges ?? Enumerable.Empty<CertRequestChallengeConfig>())
+                .Select(c => c.ChallengeCredentialKey)
+                .Concat(tasks.Select(t => t.ChallengeCredentialKey))
+                .Append(CertificatePasswordCredentialId)
+                .Append(ExternalSource?.CredentialKey)
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Select(k => k!)
+                .Distinct();
+        }
+
+        /// <summary>
         /// </summary>
         /// <param name="dnsNames">  </param>
         /// <param name="hostname">  </param>

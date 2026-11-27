@@ -80,10 +80,15 @@ namespace Certify.Management
         }
 
         /// <summary>
-        /// Delete a credential, unless it is in use by a managed item or other stored credentials link to it
+        /// Delete a credential, unless it is in use by a managed item, is the default PFX password or other stored credentials link to it
         /// </summary>
         public async Task<ActionResult> Delete(IManagedItemStore itemStore, string storageKey)
         {
+            if (!string.IsNullOrWhiteSpace(storageKey) && storageKey == CoreAppSettings.Current.DefaultKeyCredentials)
+            {
+                return new ActionResult("Credential is the default certificate (PFX) password, could not delete.", false);
+            }
+
             var credential = await _store.GetCredential(storageKey);
 
             if (credential?.ProviderType == StoredCredentialLinks.LinkedCredentialType)

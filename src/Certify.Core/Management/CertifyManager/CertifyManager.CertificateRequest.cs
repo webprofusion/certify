@@ -1423,7 +1423,23 @@ namespace Certify.Management
                     preferredChain = certAuthority.DefaultPreferredChain?.Trim();
                 }
 
-                var pfxPwd = await GetPfxPassword(managedCertificate);
+                var (pfxPwd, missingPwdCredentialMessage) = await FindPfxPassword(managedCertificate);
+
+                if (missingPwdCredentialMessage != null)
+                {
+                    // finalizing now would build the PFX without the password the item asks for. The order stays ready, so
+                    // it is resumed once the credential is fixed
+                    result.IsSuccess = false;
+                    result.Message = missingPwdCredentialMessage;
+                    SetPrimaryRequestStatus(managedCertificate, result, RequestState.Error, result.Message);
+
+                    log?.Error(result.Message);
+
+                    ReportProgress(progress, new RequestProgressState(RequestState.Error, result.Message, managedCertificate), logThisEvent: false);
+
+                    return result;
+                }
+
                 var originalIncludeCN = managedCertificate.RequestConfig.IncludeCN;
                 var instanceCsrCommonNameMode = CoreAppSettings.Current.CsrCommonNameMode ?? CsrCommonNameModes.IncludeInCsr;
 
@@ -1735,9 +1751,14 @@ namespace Certify.Management
         /// </summary>
         /// <param name="managedCertificate"></param>
         /// <returns></returns>
-        private async Task<string> GetPfxPassword(ManagedCertificate managedCertificate)
+        private async Task<string> GetPfxPassword(ManagedCertificate managedCertificate) => (await FindPfxPassword(managedCertificate)).Password;
+
+        /// <summary>
+        /// Get the decrypted PFX password for a given managed certificate, and whether the password credential it uses (if any) could be read.
+        /// When it cannot, the password is blank, which must not be used to build or read the item's PFX.
+        /// </summary>
+        private async Task<(string Password, string MissingCredentialMessage)> FindPfxPassword(ManagedCertificate managedCertificate)
         {
-            var pfxPwd = "";
             var pwdCredentialId = managedCertificate.CertificatePasswordCredentialId?.AsNullWhenBlank();
 
             if (pwdCredentialId == null && ShouldUseDefaultPfxPasswordCredential(managedCertificate))
@@ -1746,16 +1767,18 @@ namespace Certify.Management
             }
 
             // if pwd specified for pfx (a default or specific to this managed cert), fetch from credentials store
-            if (!string.IsNullOrEmpty(pwdCredentialId))
+            if (string.IsNullOrEmpty(pwdCredentialId))
             {
-                var cred = await _credentialsManager.GetUnlockedCredentialsDictionary(pwdCredentialId);
-                if (cred != null)
-                {
-                    pfxPwd = cred["password"];
-                }
+                return ("", null);
             }
 
-            return pfxPwd;
+            var cred = await _credentialsManager.GetUnlockedCredentialsDictionary(pwdCredentialId);
+            if (cred != null && cred.TryGetValue("password", out var pfxPwd))
+            {
+                return (pfxPwd, null);
+            }
+
+            return ("", $"The certificate (PFX) password credential [{pwdCredentialId}] could not be read from the credential store, it may have been deleted. Select a password credential for the certificate, or none.");
         }
 
         /// <summary>
@@ -2049,7 +2072,10 @@ namespace Certify.Management
 
                 if (!System.IO.File.Exists(pfxPath))
                 {
-                    return new CertificateRequestResult(managedCertificate, isSuccess: false, msg: $"[{managedCertificate.Name}] Certificate path is invalid or file does not exist. Cannot deploy certificate.");
+                    var missingFileMessage = $"[{managedCertificate.Name}] Certificate path is invalid or file does not exist. Cannot deploy certificate.";
+                    log?.Error("{message} {path}", missingFileMessage, pfxPath);
+
+                    return new CertificateRequestResult(managedCertificate, isSuccess: false, msg: missingFileMessage);
                 }
 
                 EnterRequestStage(managedCertificate, RequestStage.Deployment);
@@ -2057,7 +2083,14 @@ namespace Certify.Management
                 ReportProgress(progress, new RequestProgressState(RequestState.Running, CoreSR.CertifyManager_AutoBinding, managedCertificate));
             }
 
-            var pfxPwd = await GetPfxPassword(managedCertificate);
+            var (pfxPwd, missingPwdCredentialMessage) = await FindPfxPassword(managedCertificate);
+
+            if (missingPwdCredentialMessage != null && !isPreviewOnly)
+            {
+                log?.Error(missingPwdCredentialMessage);
+
+                return new CertificateRequestResult(managedCertificate, isSuccess: false, msg: missingPwdCredentialMessage);
+            }
 
             // Install certificate into certificate store and bind to IIS site
             var deploymentManager = new BindingDeploymentManager();

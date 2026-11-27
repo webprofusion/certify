@@ -1941,7 +1941,7 @@ namespace Certify.Providers.ACME.Anvil
             {
                 if (DefaultCertificateFormat == "pfx" || DefaultCertificateFormat == "all")
                 {
-                    primaryCertOutputFile = ExportFullCertPFX(certFriendlyName, pwd, csrKey, certificateChain, certId, primaryIdentifierAsPath, includeCleanup: true, useModernKeyAlgorithms: useModernPFXBuildAlgs, itemLog: log);
+                    primaryCertOutputFile = ExportFullCertPFX(certFriendlyName, pwd, csrKey, certificateChain, certId, primaryIdentifierAsPath, useModernKeyAlgorithms: useModernPFXBuildAlgs, itemLog: log);
                 }
             }
             catch (Exception ex)
@@ -2216,21 +2216,17 @@ namespace Certify.Providers.ACME.Anvil
             }
         }
 
-        private string ExportFullCertPFX(string certFriendlyName, string pwd, IKey csrKey, CertificateChain certificateChain, string certId, string primaryIdentifierPath, bool includeCleanup = true, bool useModernKeyAlgorithms = false, ILog itemLog = null)
+        /// <remarks>
+        /// Old files are removed by the certificate cleanup in maintenance, which knows which files managed certificates still
+        /// use. Items with the same primary identifier share this folder, so its newest files are not necessarily this item's.
+        /// </remarks>
+        private string ExportFullCertPFX(string certFriendlyName, string pwd, IKey csrKey, CertificateChain certificateChain, string certId, string primaryIdentifierPath, bool useModernKeyAlgorithms = false, ILog itemLog = null)
         {
             var storePath = Path.GetFullPath(Path.Combine(new string[] { _providerSettings.ServiceSettingsBasePath, "assets", primaryIdentifierPath }));
 
             if (!System.IO.Directory.Exists(storePath))
             {
                 System.IO.Directory.CreateDirectory(storePath);
-            }
-            else
-            {
-                // attempt old pfx asset cleanup
-                if (includeCleanup)
-                {
-                    PerformAssetCleanup(storePath);
-                }
             }
 
             var pfxFile = certId + ".pfx";
@@ -2294,36 +2290,6 @@ namespace Certify.Providers.ACME.Anvil
 
             return pfxPath;
 
-        }
-
-        private static void PerformAssetCleanup(string storePath)
-        {
-            try
-            {
-                var dirInfo = new DirectoryInfo(storePath);
-
-                var pfxFiles = dirInfo.GetFiles("*.pfx")
-                                     .Where(p => p.Extension == ".pfx")
-                                     .OrderByDescending(f => f.CreationTimeUtc)
-                                     .ToArray();
-
-                // keep last 3 pfx in order of most recent first
-                var pfxToKeep = pfxFiles.Take(3);
-
-                foreach (var file in pfxFiles)
-                {
-                    // remove pfx assets not in top 3 list
-                    if (!pfxToKeep.Any(f => f.FullName == file.FullName))
-                    {
-                        try
-                        {
-                            File.Delete(file.FullName);
-                        }
-                        catch { }
-                    }
-                }
-            }
-            catch { }
         }
 
         private string ExportFullCertPEM(IKey csrKey, CertificateChain certificateChain, string primaryIdentifierPath)
