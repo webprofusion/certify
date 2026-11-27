@@ -187,10 +187,18 @@ namespace Certify.Core.Management.Challenges.DNS
 
                 if (!process.HasExited)
                 {
-                    //process still running, kill task
-                    process.CloseMainWindow();
+                    // process still running, stop it and anything it started
+                    try
+                    {
+                        process.Kill(entireProcessTree: true);
+                        process.WaitForExit(5000);
+                    }
+                    catch (Exception exp)
+                    {
+                        _log.AppendLine("Warning: Script could not be stopped: " + exp.Message);
+                    }
 
-                    _log.AppendLine("Warning: Script ran but took too long to exit and was closed.");
+                    _log.AppendLine("Warning: Script ran but took too long to exit and was stopped.");
                 }
                 else if (process.ExitCode != 0)
                 {
