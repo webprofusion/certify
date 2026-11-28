@@ -171,6 +171,22 @@ namespace Certify.Tests.Core.Unit.Tests
         }
 
         [TestMethod]
+        public void ExternalItemsGoneOrBackAreFound()
+        {
+            var kept = new ManagedCertificate { Id = "external:wacs:kept" };
+            var removed = new ManagedCertificate { Id = "external:wacs:removed" };
+            var restored = new ManagedCertificate { Id = "external:wacs:restored" };
+
+            var (gone, back) = CertifyManager.GetExternalItemChanges([kept, removed], [kept, restored], wasLoaded: true);
+
+            CollectionAssert.AreEqual(new[] { removed.Id }, gone);
+            CollectionAssert.AreEqual(new[] { restored }, back);
+
+            var (_, firstListing) = CertifyManager.GetExternalItemChanges([], [kept], wasLoaded: false);
+            Assert.AreEqual(0, firstListing.Count, "A first listing reports nothing as come back");
+        }
+
+        [TestMethod]
         public void IdentifiersMatchTheLongestZone()
         {
             var root = new DnsZone { Name = "example.com", ZoneId = "1" };

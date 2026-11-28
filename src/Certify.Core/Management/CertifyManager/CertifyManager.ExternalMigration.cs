@@ -180,7 +180,7 @@ namespace Certify.Management
                 return result;
             }
 
-            await RefreshExternalManagedCertificateCache();
+            await RefreshExternalItemsAfterMigrationChange();
 
             _serviceLog?.Information("Imported {source} item {sourceItem} as managed certificate {name} [{id}], auto renewal off until cut over", plan.SourceProviderTitle, externalItemId, item.Name, item.Id);
 
@@ -356,7 +356,7 @@ namespace Certify.Management
                 return new ExternalMigrationResult(false, message) { ManagedCertificateId = item.Id, State = info.State };
             }
 
-            await RefreshExternalManagedCertificateCache();
+            await RefreshExternalItemsAfterMigrationChange();
 
             _serviceLog?.Information("Cut over {name} [{id}] from {source}: {message}", item.Name, item.Id, info.SourceProviderTitle, disabled.Message);
 
@@ -415,7 +415,7 @@ namespace Certify.Management
                 }
             }
 
-            await RefreshExternalManagedCertificateCache();
+            await RefreshExternalItemsAfterMigrationChange();
 
             var message = $"{restored.Message} Auto renewal is off here, and {info.SourceProviderTitle} renews the certificate on its own schedule.";
             if (wasVerified)
@@ -501,6 +501,8 @@ namespace Certify.Management
                 await StoreManagedCertificate(member);
             }
 
+            await RefreshExternalItemsAfterMigrationChange();
+
             _serviceLog?.Information("Removed {source} source of {name} [{id}]: {files}", info.SourceProviderTitle, item.Name, item.Id, string.Join(", ", manifest.FilesToDelete));
 
             result.IsSuccess = true;
@@ -540,7 +542,39 @@ namespace Certify.Management
                 _serviceLog?.Warning("Deleted item {name} [{id}] was migrated from {source}, but the source could not be restored, so nothing renews this certificate: {message}", item.Name, item.Id, item.MigrationInfo.SourceProviderTitle, restored.Message);
             }
 
+            await RefreshExternalItemsAfterMigrationChange();
+        }
+
+        /// <summary>
+        /// Refresh the external items after a migration stage, which can hide, restore or remove the source's items. The
+        /// hub lists the items last reported to it, so it is told of each one which has gone or come back
+        /// </summary>
+        private async Task RefreshExternalItemsAfterMigrationChange()
+        {
+            var wasLoaded = _externallyManagedCacheUpdated != DateTimeOffset.MinValue;
+            var before = _externallyManagedCertificatesCache;
+
             await RefreshExternalManagedCertificateCache();
+
+            var (removed, added) = GetExternalItemChanges(before, _externallyManagedCertificatesCache, wasLoaded);
+
+            removed.ForEach(ReportManagedItemDeleteToMgmtHub);
+            added.ForEach(ReportManagedItemUpdateToMgmtHub);
+        }
+
+        /// <summary>
+        /// The external items which have gone and those which have come back between two listings. None are counted as
+        /// come back when there was no listing before, as the hub then has the whole list still to fetch
+        /// </summary>
+        internal static (List<string> Removed, List<ManagedCertificate> Added) GetExternalItemChanges(List<ManagedCertificate> before, List<ManagedCertificate> after, bool wasLoaded)
+        {
+            var afterIds = after.Select(i => i.Id).ToHashSet();
+            var beforeIds = before.Select(i => i.Id).ToHashSet();
+
+            var removed = beforeIds.Where(id => !string.IsNullOrEmpty(id) && !afterIds.Contains(id)).Select(id => id!).ToList();
+            var added = wasLoaded ? after.Where(i => !beforeIds.Contains(i.Id)).ToList() : [];
+
+            return (removed, added);
         }
 
         private async Task MarkMigrationRolledBack(ManagedCertificate item)
