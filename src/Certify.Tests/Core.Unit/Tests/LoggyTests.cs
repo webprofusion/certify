@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using Certify.Models;
 using Certify.Models.Providers;
 using Microsoft.Extensions.Logging;
@@ -18,12 +19,26 @@ namespace Certify.Tests.Core.Unit.Tests
     {
         public List<string> LogEntries { get; } = new List<string>();
 
-        public void Verbose(string template, params object[] propertyValues) => LogEntries.Add($"VERBOSE: {string.Format(template, propertyValues)}");
-        public void Debug(string template, params object[] propertyValues) => LogEntries.Add($"DEBUG: {string.Format(template, propertyValues)}");
-        public void Information(string template, params object[] propertyValues) => LogEntries.Add($"INFO: {string.Format(template, propertyValues)}");
-        public void Warning(string template, params object[] propertyValues) => LogEntries.Add($"WARNING: {string.Format(template, propertyValues)}");
-        public void Error(string template, params object[] propertyValues) => LogEntries.Add($"ERROR: {string.Format(template, propertyValues)}");
-        public void Error(Exception ex, string template, params object[] propertyValues) => LogEntries.Add($"ERROR: {string.Format(template, propertyValues)} - {ex.Message}");
+        public void Verbose(string template, params object[] propertyValues) => LogEntries.Add($"VERBOSE: {Render(template, propertyValues)}");
+        public void Debug(string template, params object[] propertyValues) => LogEntries.Add($"DEBUG: {Render(template, propertyValues)}");
+        public void Information(string template, params object[] propertyValues) => LogEntries.Add($"INFO: {Render(template, propertyValues)}");
+        public void Warning(string template, params object[] propertyValues) => LogEntries.Add($"WARNING: {Render(template, propertyValues)}");
+        public void Error(string template, params object[] propertyValues) => LogEntries.Add($"ERROR: {Render(template, propertyValues)}");
+        public void Error(Exception ex, string template, params object[] propertyValues) => LogEntries.Add($"ERROR: {Render(template, propertyValues)} - {ex.Message}");
+
+        /// <summary>
+        /// Fill a message template's holes ({0} or {name}) with the values in order, as Serilog does
+        /// </summary>
+        private static string Render(string template, object[] propertyValues)
+        {
+            if (propertyValues == null || propertyValues.Length == 0)
+            {
+                return template;
+            }
+
+            var index = 0;
+            return Regex.Replace(template, @"\{[^{}]+\}", m => index < propertyValues.Length ? propertyValues[index++]?.ToString() ?? "" : m.Value);
+        }
     }
 
     [TestClass]

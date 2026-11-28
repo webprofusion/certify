@@ -733,7 +733,28 @@ namespace Certify.Management
             }
         }
 
+        /// <summary>
+        /// Delete the TXT record created for a managed challenge, logging the outcome as neither the cleanup API's
+        /// caller nor the cleanup sweep reports it.
+        /// </summary>
         public async Task<ActionResult> CleanupManagedChallengeRequest(AuthorizedManagedChallengeRequest authorized)
+        {
+            var request = authorized.Request;
+            var result = await PerformManagedChallengeCleanupRequest(authorized);
+
+            if (result.IsSuccess)
+            {
+                _serviceLog?.Information("Managed Challenge Cleanup: {message}", result.Message);
+            }
+            else
+            {
+                _serviceLog?.Warning("Managed Challenge Cleanup not completed for {identifier} [{recordName}], the TXT record may need to be removed manually: {message}", request?.Identifier, request?.ResponseKey, result.Message);
+            }
+
+            return result;
+        }
+
+        private async Task<ActionResult> PerformManagedChallengeCleanupRequest(AuthorizedManagedChallengeRequest authorized)
         {
             var log = _serviceLog;
             var request = authorized.Request;
@@ -792,23 +813,10 @@ namespace Certify.Management
 
                 if (!dnsResult.Result.IsSuccess)
                 {
-                    if (dnsResult.IsAwaitingUser)
-                    {
-                        log?.Error($"Action Required: {dnsResult.Result.Message}");
-                    }
-                    else
-                    {
-                        log?.Error($"DNS cleanup failed: {dnsResult.Result.Message}");
-                    }
-
                     return dnsResult.Result;
                 }
-                else
-                {
-                    log.Information($"Managed Challenge Cleanup - DNS: {dnsResult.Result.Message}");
-                }
 
-                return new ActionResult { IsSuccess = true, Message = $"Challenge cleanup {request.ChallengeType} completed {request.ResponseKey} : {request.ResponseValue}" };
+                return new ActionResult { IsSuccess = true, Message = $"Challenge cleanup {request.ChallengeType} completed {request.ResponseKey} : {request.ResponseValue} - {dnsResult.Result.Message}" };
 
             }
         }

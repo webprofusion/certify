@@ -697,12 +697,19 @@ namespace Certify.Core.Management.Challenges
                 dnsResult = new DnsChallengeHelperResult { Result = new ActionResult("Preparing to delete DNS challenge TXT record.", true) };
             }
 
-            var cleanupQueue = new List<Action> { };
-
             // configure cleanup actions for use after challenge completes
             pendingAuth.Cleanup = async () =>
                {
-                   _ = await _dnsHelper.DeleteDNSChallenge(log, managedCertificate, domain, dnsChallenge.Key, dnsChallenge.Value);
+                   var cleanupResult = await _dnsHelper.DeleteDNSChallenge(log, managedCertificate, domain, dnsChallenge.Key, dnsChallenge.Value);
+
+                   if (cleanupResult.Result.IsSuccess)
+                   {
+                       log?.Information($"DNS cleanup: {cleanupResult.Result.Message}");
+                   }
+                   else
+                   {
+                       log?.Warning($"DNS cleanup failed, the TXT record {dnsChallenge.Key} may need to be removed manually: {cleanupResult.Result.Message}");
+                   }
                };
 
             return dnsResult;
