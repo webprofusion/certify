@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System.Collections.ObjectModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -21,11 +22,43 @@ namespace Certify.UI.Controls.ManagedCertificate
             InitializeComponent();
         }
 
+        /// <summary>
+        /// The task a row's control shows, as held now by the selected item. The selected item is replaced with a refreshed copy
+        /// when the service reports an update, so a row's DataContext can be a stale copy, or no task at all once its row is removed
+        /// </summary>
+        private DeploymentTaskConfig FindCurrentTask(object sender, out ObservableCollection<DeploymentTaskConfig> taskList)
+        {
+            taskList = null;
+
+            if ((sender as FrameworkElement)?.DataContext is not DeploymentTaskConfig rowTask)
+            {
+                return null;
+            }
+
+            var item = ItemViewModel.SelectedItem;
+
+            foreach (var list in new[] { item?.PreRequestTasks, item?.PostRequestTasks })
+            {
+                var task = list?.FirstOrDefault(t => t.Id == rowTask.Id);
+                if (task != null)
+                {
+                    taskList = list;
+                    return task;
+                }
+            }
+
+            return null;
+        }
+
         private void EditDeploymentTask_Click(object sender, System.Windows.RoutedEventArgs e)
         {
-            var config = (sender as Button).DataContext as DeploymentTaskConfig;
+            var config = FindCurrentTask(sender, out var taskList);
+            if (config == null)
+            {
+                return;
+            }
 
-            var isPostRequestTask = ItemViewModel.SelectedItem.PostRequestTasks?.Any(i => i.Id == config.Id) == true;
+            var isPostRequestTask = taskList == ItemViewModel.SelectedItem.PostRequestTasks;
 
             var dialog = new EditDeploymentTask(config, isPostRequestTask)
             {
@@ -37,7 +70,11 @@ namespace Certify.UI.Controls.ManagedCertificate
 
         private async void RunDeploymentTask_Click(object sender, RoutedEventArgs e)
         {
-            var task = (sender as Button).DataContext as DeploymentTaskConfig;
+            var task = FindCurrentTask(sender, out _);
+            if (task == null)
+            {
+                return;
+            }
 
             // save main first
             if (ItemViewModel.SelectedItem.IsChanged)
@@ -81,18 +118,33 @@ namespace Certify.UI.Controls.ManagedCertificate
 
         private void DeleteDeploymentTask_Click(object sender, RoutedEventArgs e)
         {
-            var task = (sender as Button).DataContext as DeploymentTaskConfig;
+            var task = FindCurrentTask(sender, out _);
+            if (task == null)
+            {
+                return;
+            }
 
             if (MessageBox.Show("Are you sure you wish to delete task '" + task.TaskName + "'?", "Delete Task?", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             {
-                ItemViewModel.SelectedItem.PreRequestTasks?.Remove(task);
-                ItemViewModel.SelectedItem.PostRequestTasks?.Remove(task);
+                // the selected item may have been refreshed while the prompt was open, so remove the task from it as it is now
+                var item = ItemViewModel.SelectedItem;
+                foreach (var list in new[] { item?.PreRequestTasks, item?.PostRequestTasks })
+                {
+                    var current = list?.FirstOrDefault(t => t.Id == task.Id);
+                    if (current != null)
+                    {
+                        list.Remove(current);
+                    }
+                }
             }
         }
 
         private void TaskStartDrop(object sender, MouseButtonEventArgs e)
         {
-            var task = (sender as DockPanel).DataContext as DeploymentTaskConfig;
+            if ((sender as DockPanel)?.DataContext is not DeploymentTaskConfig task)
+            {
+                return;
+            }
 
             // Package the data.
             var data = new DataObject();
