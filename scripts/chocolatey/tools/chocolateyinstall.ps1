@@ -10,8 +10,8 @@ $ErrorActionPreference = 'Stop'
 $packageArgs = @{
   packageName    = $env:ChocolateyPackageName
   fileType       = 'exe'
-  url64bit       = 'https://downloads.certifytheweb.com/release/7.4.1.0/certify-ccm-windows-x64-7.4.1.0.exe'
-  checksum64     = 'ad51c9d530824572fac121e0baf6a9718803f573c676b6d32bba72d6ba12b230'
+  url64bit       = 'https://downloads.certifytheweb.com/release/7.5.0.0/certify-ccm-windows-x64-7.5.0.0.exe'
+  checksum64     = '2f26bba4421b27cf1b876c5db6a67dbc4ff2b965eda5c6fc09f9dca83c19b97c'
   checksumType64 = 'sha256'
   # matches the Add/Remove Programs display name written by the Inno Setup installer
   softwareName   = 'Certify Certificate Manager*'
