@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -8,8 +9,10 @@ using Certify.Core.Management.Access;
 using Certify.Management;
 using Certify.Models;
 using Certify.Models.Config;
+using Certify.Models.Config.Migration;
 using Certify.Models.Hub;
 using Certify.Server.Hub.Api.Services;
+using Certify.Server.Hub.Api.Services.Activity;
 using Certify.Server.Hub.Api.SignalR.ManagementHub;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
@@ -432,6 +435,150 @@ namespace Certify.Tests.Server.Core.Unit
             Assert.IsFalse(result.IsSuccess);
             hubClients["remote-1"].Verify(x => x.SendCommandRequest(It.IsAny<InstanceCommandRequest>()), Times.Never);
             manager.Verify(x => x.SetHubManagedInstanceRequestAuthSecretHash("remote-1", It.IsAny<string?>()), Times.Never);
+        }
+
+        [TestMethod]
+        public async Task PerformExternalItemImport_RefreshesItemsOnlyOnSuccess_AndRecordsActivity()
+        {
+            var activityDb = Path.Combine(Path.GetTempPath(), $"certify-mgmtapi-activity-{Guid.NewGuid():N}.db");
+            try
+            {
+                var commands = new List<string>();
+                var replyToSend = new ExternalMigrationResult(true, "Imported") { ManagedCertificateId = "new-item-1", State = ExternalMigrationState.Imported };
+
+                var stateProvider = new Mock<IInstanceManagementStateProvider>();
+                stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+                stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-remote-1");
+                stateProvider.Setup(x => x.GetManagedInstanceItems()).Returns(new ConcurrentDictionary<string, ManagedInstanceItems>());
+                stateProvider.Setup(x => x.GetConnectedInstances()).Returns([]);
+                stateProvider
+                    .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
+                    .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) =>
+                    {
+                        commands.Add(cmd.CommandType);
+                        return cmd.CommandType switch
+                        {
+                            ManagementHubCommands.PerformExternalItemImport => new InstanceCommandResult { CommandId = cmd.CommandId, Value = JsonSerializer.Serialize(replyToSend) },
+                            ManagementHubCommands.GetManagedItems => new InstanceCommandResult { CommandId = cmd.CommandId, Value = JsonSerializer.Serialize(new ManagedInstanceItems { InstanceId = "remote-1", Items = [] }) },
+                            ManagementHubCommands.GetCertificateAuthorities => new InstanceCommandResult { CommandId = cmd.CommandId, Value = JsonSerializer.Serialize(new List<CertificateAuthority>()) },
+                            _ => new InstanceCommandResult { CommandId = cmd.CommandId, Value = "{}" }
+                        };
+                    });
+
+                var hubClients = new Mock<IHubClients<IInstanceManagementHub>>();
+                hubClients.Setup(x => x.Client("conn-remote-1")).Returns(Mock.Of<IInstanceManagementHub>());
+                var hubContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
+                hubContext.SetupGet(x => x.Clients).Returns(hubClients.Object);
+
+                var activityStore = new ActivityStore(activityDb);
+                var activityRecorder = new ActivityRecorder(activityStore, stateProvider.Object);
+                var api = new ManagementAPI(stateProvider.Object, hubContext.Object, CreateManagerMock().Object, Mock.Of<ILogger<ManagementAPI>>(), activityRecorder);
+
+                var success = await api.PerformExternalItemImport("remote-1", "ext-win-acme-1", new ExternalMigrationRequest { SourceFileHash = "HASH" }, null);
+
+                Assert.IsTrue(success.IsSuccess);
+                Assert.AreEqual("new-item-1", success.ManagedCertificateId);
+                CollectionAssert.Contains(commands, ManagementHubCommands.PerformExternalItemImport);
+                CollectionAssert.Contains(commands, ManagementHubCommands.GetManagedItems, "Successful stage refreshes the instance's managed items on the hub");
+
+                var events = await activityStore.GetEventsAsync(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5), [ActivityEventTypes.ItemMigration]);
+                Assert.AreEqual(1, events.Count);
+                Assert.AreEqual("new-item-1", events[0].ManagedItemId);
+                StringAssert.Contains(events[0].Detail, "Import: succeeded.");
+
+                // Failure should not refresh items, and should still record the failed stage
+                commands.Clear();
+                replyToSend = new ExternalMigrationResult(false, "Blocked");
+
+                var failed = await api.PerformExternalItemImport("remote-1", "ext-win-acme-1", new ExternalMigrationRequest(), null);
+
+                Assert.IsFalse(failed.IsSuccess);
+                CollectionAssert.DoesNotContain(commands, ManagementHubCommands.GetManagedItems, "A failed stage must not trigger an item refresh");
+            }
+            finally
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                if (File.Exists(activityDb))
+                {
+                    File.Delete(activityDb);
+                }
+            }
+        }
+
+        [TestMethod]
+        public async Task RemoveExternalItemSource_SkipsActivityWhenPreviewOnly_AndRecordsDeletedFilesWhenExecuted()
+        {
+            var activityDb = Path.Combine(Path.GetTempPath(), $"certify-mgmtapi-remove-{Guid.NewGuid():N}.db");
+            try
+            {
+                var stateProvider = new Mock<IInstanceManagementStateProvider>();
+                stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+                stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-remote-1");
+                stateProvider.Setup(x => x.GetManagedInstanceItems()).Returns(new ConcurrentDictionary<string, ManagedInstanceItems>());
+                stateProvider.Setup(x => x.GetConnectedInstances()).Returns([]);
+                stateProvider
+                    .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
+                    .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) => cmd.CommandType switch
+                    {
+                        ManagementHubCommands.RemoveExternalItemSource => new InstanceCommandResult
+                        {
+                            CommandId = cmd.CommandId,
+                            Value = JsonSerializer.Serialize(new ExternalMigrationResult(true, "Deleted")
+                            {
+                                ManagedCertificateId = "item-1",
+                                State = ExternalMigrationState.SourceRemoved,
+                                Steps = [new ActionStep("Delete", "Delete", "cf.renewal.json.certify-migrated")]
+                            })
+                        },
+                        ManagementHubCommands.GetManagedItems => new InstanceCommandResult { CommandId = cmd.CommandId, Value = JsonSerializer.Serialize(new ManagedInstanceItems { InstanceId = "remote-1", Items = [] }) },
+                        ManagementHubCommands.GetCertificateAuthorities => new InstanceCommandResult { CommandId = cmd.CommandId, Value = JsonSerializer.Serialize(new List<CertificateAuthority>()) },
+                        _ => new InstanceCommandResult { CommandId = cmd.CommandId, Value = "{}" }
+                    });
+
+                var hubClients = new Mock<IHubClients<IInstanceManagementHub>>();
+                hubClients.Setup(x => x.Client("conn-remote-1")).Returns(Mock.Of<IInstanceManagementHub>());
+                var hubContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
+                hubContext.SetupGet(x => x.Clients).Returns(hubClients.Object);
+
+                var activityStore = new ActivityStore(activityDb);
+                var activityRecorder = new ActivityRecorder(activityStore, stateProvider.Object);
+                var api = new ManagementAPI(stateProvider.Object, hubContext.Object, CreateManagerMock().Object, Mock.Of<ILogger<ManagementAPI>>(), activityRecorder);
+
+                var preview = await api.RemoveExternalItemSource("remote-1", "item-1", new ExternalMigrationActionRequest { PreviewOnly = true }, null);
+                Assert.IsTrue(preview.IsSuccess);
+                Assert.AreEqual(0, (await activityStore.GetEventsAsync(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5), [ActivityEventTypes.ItemMigration])).Count, "Preview-only removal writes no activity event");
+
+                var executed = await api.RemoveExternalItemSource("remote-1", "item-1", new ExternalMigrationActionRequest { PreviewOnly = false }, null);
+                Assert.IsTrue(executed.IsSuccess);
+
+                var events = await activityStore.GetEventsAsync(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5), [ActivityEventTypes.ItemMigration]);
+                Assert.AreEqual(1, events.Count);
+                StringAssert.Contains(events[0].Detail, "Remove source: succeeded.");
+                StringAssert.Contains(events[0].Detail, "cf.renewal.json.certify-migrated");
+            }
+            finally
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                if (File.Exists(activityDb))
+                {
+                    File.Delete(activityDb);
+                }
+            }
+        }
+
+        [TestMethod]
+        public async Task ExternalMigrationStage_ReturnsFailure_WhenInstanceIsDisconnected()
+        {
+            var stateProvider = new Mock<IInstanceManagementStateProvider>();
+            stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+
+            var hubContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
+            var api = new ManagementAPI(stateProvider.Object, hubContext.Object, CreateManagerMock().Object, Mock.Of<ILogger<ManagementAPI>>());
+
+            var result = await api.CutOverExternalItemMigration("remote-offline", "item-1", null);
+
+            Assert.IsFalse(result.IsSuccess);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(result.Message));
         }
 
         private static (ManagementAPI Api, Dictionary<string, Mock<IInstanceManagementHub>> HubClients, Mock<ICertifyManager> Manager) CreateConnectedInstances(params string[] instanceIds)

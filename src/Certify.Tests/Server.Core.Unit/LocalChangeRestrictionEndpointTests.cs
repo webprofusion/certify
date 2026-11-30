@@ -31,9 +31,13 @@ namespace Certify.Tests.Server.Core.Unit
             "SystemController.PerformExport", "SystemController.TestDataStore", "SystemController.CheckDataStoreSchema",
             "SystemController.AttemptDataStoreReconnection", "SystemController.CheckManagementHubCredentials",
             "TagController.PreviewTagScope",
+            "ManagedCertificatesController.PreviewExternalItemMigration",
 
             // apply the restriction themselves
             "ManagedCertificatesController.Update",
+            "ManagedCertificatesController.PerformExternalItemImport", "ManagedCertificatesController.TestExternalItemMigration",
+            "ManagedCertificatesController.CutOverExternalItemMigration", "ManagedCertificatesController.RollbackExternalItemMigration",
+            "ManagedCertificatesController.RemoveExternalItemSource",
             "PreferencesController.SetPreferences",
             "SystemController.JoinManagementHub"
         ];

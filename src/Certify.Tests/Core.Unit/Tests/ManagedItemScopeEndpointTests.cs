@@ -441,6 +441,25 @@ namespace Certify.Core.Tests.Unit
             AssertNotSent(harness, ManagementHubCommands.PerformExternalItemImport);
         }
 
+        [TestMethod]
+        [Description("Preview, test, cut over, rollback and source removal for items outside the caller's scope are not sent to the instance")]
+        public async Task ExternalMigrationStages_OutsideScope_AreNotFound()
+        {
+            var harness = new Harness(tagScopes: [Production]);
+
+            AssertNotFound(await harness.Hub().PreviewExternalItemMigration(InstanceId, OutsideId, new ExternalMigrationRequest()));
+            AssertNotFound(await harness.Hub().TestExternalItemMigration(InstanceId, OutsideId));
+            AssertNotFound(await harness.Hub().CutOverExternalItemMigration(InstanceId, OutsideId));
+            AssertNotFound(await harness.Hub().RollbackExternalItemMigration(InstanceId, OutsideId));
+            AssertNotFound(await harness.Hub().RemoveExternalItemSource(InstanceId, OutsideId, new ExternalMigrationActionRequest()));
+
+            AssertNotSent(harness, ManagementHubCommands.PreviewExternalItemMigration);
+            AssertNotSent(harness, ManagementHubCommands.TestExternalItemMigration);
+            AssertNotSent(harness, ManagementHubCommands.CutOverExternalItemMigration);
+            AssertNotSent(harness, ManagementHubCommands.RollbackExternalItemMigration);
+            AssertNotSent(harness, ManagementHubCommands.RemoveExternalItemSource);
+        }
+
         private static ManagedCertificate WithProgramTask(ManagedCertificate item)
         {
             item.PostRequestTasks =
