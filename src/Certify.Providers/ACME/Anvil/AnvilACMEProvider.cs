@@ -1682,9 +1682,9 @@ namespace Certify.Providers.ACME.Anvil
                 orderMismatchWarning = $"The Certificate Authority's order identifiers [{list(order.Identifiers)}] do not match the requested identifiers [{list(requestedIdentifiers)}] (missing from order: [{list(missingFromOrder)}], not requested: [{list(notRequested)}]). The CSR includes [{list(csrIdentifiers)}], which may be why the CA rejected it.";
             }
 
-            // generate temp keypair for signing CSR, default to RSA 256, 2048. Popular Microsoft products such as Exchange do not support ECDSA keys
+            // generate temp keypair for signing CSR, default to RSA 256, 3072. Popular Microsoft products such as Exchange do not support ECDSA keys
             var keyAlg = KeyAlgorithm.RS256;
-            var rsaKeySize = 2048;
+            var rsaKeySize = 3072;
 
             var config = managedCertificate.RequestConfig;
 
@@ -1696,6 +1696,7 @@ namespace Certify.Providers.ACME.Anvil
                 if (preferredKeyType == StandardKeyTypes.RSA256)
                 {
                     keyAlg = KeyAlgorithm.RS256;
+                    rsaKeySize = 2048;
                 }
                 else if (preferredKeyType == StandardKeyTypes.RSA256_3072)
                 {

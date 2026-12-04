@@ -257,7 +257,7 @@ namespace Certify.Management
                 var preferredKeyType = !string.IsNullOrEmpty(item.RequestConfig.CSRKeyAlg) ? item.RequestConfig.CSRKeyAlg : CoreAppSettings.Current.DefaultKeyType;
                 if (string.IsNullOrEmpty(preferredKeyType))
                 {
-                    preferredKeyType = StandardKeyTypes.RSA256; // MS Exchange etc do not support ECDSA key types so we default to RSA
+                    preferredKeyType = StandardKeyTypes.DefaultKeyType; // MS Exchange etc do not support ECDSA key types so we default to RSA 3072
                 }
 
                 var certRequest = new StringBuilder();

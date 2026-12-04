@@ -23,7 +23,7 @@ namespace Certify.Management
             EnableDNSValidationChecks = false;
             RenewalIntervalDays = RenewalIntervalModes.DefaultPercentageLifetime;
             RenewalIntervalMode = RenewalIntervalModes.PercentageLifetime;
-            DefaultKeyType = StandardKeyTypes.RSA256;
+            DefaultKeyType = StandardKeyTypes.DefaultKeyType;
             MaxRenewalRequests = 0;
             EnableHttpChallengeServer = true;
             LegacySettingsUpgraded = false;

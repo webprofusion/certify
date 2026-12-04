@@ -59,6 +59,45 @@ namespace Certify.Core.Tests.Unit
         }
 
         [TestMethod]
+        public void GetKeyTypeRecommendation_RecommendsStrongerKeysWithCompatibilityNote()
+        {
+            Assert.AreEqual(StandardKeyTypes.RSA256_3072, StandardKeyTypes.DefaultKeyType);
+            Assert.AreEqual(StandardKeyTypes.RSA256_3072, StandardKeyTypes.GetRecommendedKeyType(StandardKeyTypes.RSA256));
+            Assert.AreEqual(StandardKeyTypes.ECDSA384, StandardKeyTypes.GetRecommendedKeyType(StandardKeyTypes.ECDSA256));
+            Assert.IsNull(StandardKeyTypes.GetRecommendedKeyType(StandardKeyTypes.RSA256_3072));
+            Assert.IsNull(StandardKeyTypes.GetRecommendedKeyType(StandardKeyTypes.ECDSA384));
+
+            // Instance default recommendations
+            Assert.IsNull(StandardKeyTypes.GetKeyTypeRecommendation(null, isInstanceDefault: true));
+            Assert.IsNull(StandardKeyTypes.GetKeyTypeRecommendation(StandardKeyTypes.RSA256_3072, isInstanceDefault: true));
+            Assert.IsNull(StandardKeyTypes.GetKeyTypeRecommendation(StandardKeyTypes.ECDSA384, isInstanceDefault: true));
+
+            var rsaDefaultRec = StandardKeyTypes.GetKeyTypeRecommendation(StandardKeyTypes.RSA256, isInstanceDefault: true);
+            StringAssert.Contains(rsaDefaultRec, "RSA 3072");
+            StringAssert.Contains(rsaDefaultRec, "compatibility");
+
+            var ecDefaultRec = StandardKeyTypes.GetKeyTypeRecommendation(StandardKeyTypes.ECDSA256, isInstanceDefault: true);
+            StringAssert.Contains(ecDefaultRec, "ECDSA P-384");
+            StringAssert.Contains(ecDefaultRec, "compatibility");
+
+            // Managed certificate explicit config overrides old certificate key type
+            Assert.IsNull(StandardKeyTypes.GetKeyTypeRecommendation(StandardKeyTypes.RSA256_3072, currentCertificateKeyType: StandardKeyTypes.RSA256));
+
+            var certExplicitRec = StandardKeyTypes.GetKeyTypeRecommendation(StandardKeyTypes.RSA256);
+            StringAssert.Contains(certExplicitRec, "RSA 3072");
+            StringAssert.Contains(certExplicitRec, "compatibility");
+
+            // Managed certificate inheriting instance default or currently issued with weaker key
+            var certInheritedRec = StandardKeyTypes.GetKeyTypeRecommendation(null, currentCertificateKeyType: StandardKeyTypes.RSA256, instanceDefaultKeyType: StandardKeyTypes.RSA256);
+            StringAssert.Contains(certInheritedRec, "instance default");
+            StringAssert.Contains(certInheritedRec, "RSA 3072");
+
+            var certCurrentRec = StandardKeyTypes.GetKeyTypeRecommendation(null, currentCertificateKeyType: StandardKeyTypes.ECDSA256);
+            StringAssert.Contains(certCurrentRec, "ECDSA P-384");
+            StringAssert.Contains(certCurrentRec, "compatibility");
+        }
+
+        [TestMethod]
         public void GetIssuerName_NamesTheIssuerByCommonNameAndOrganization()
         {
             Assert.AreEqual("R11 (Let's Encrypt)", ManagedItemListing.GetIssuerName("CN=R11, O=Let's Encrypt, C=US"));

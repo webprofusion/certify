@@ -288,11 +288,41 @@ namespace Certify.UI.Controls.ManagedCertificate
             {
                 LoadMaintenanceWindows();
                 LoadCustomRenewalInterval();
+                UpdateKeyTypeRecommendation();
             }
             finally
             {
                 _isLoadingSelectedItemOptions = false;
             }
+        }
+
+        private void CSRKeyAlg_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isLoadingSelectedItemOptions)
+            {
+                return;
+            }
+
+            UpdateKeyTypeRecommendation();
+        }
+
+        private void UpdateKeyTypeRecommendation()
+        {
+            if (KeyTypeRecommendation == null)
+            {
+                return;
+            }
+
+            var item = ItemViewModel.SelectedItem;
+            var recommendation = item == null
+                ? null
+                : Models.StandardKeyTypes.GetKeyTypeRecommendation(
+                    item.RequestConfig?.CSRKeyAlg,
+                    item.CertificateKeyType,
+                    AppViewModel.Current.Preferences?.DefaultKeyType);
+
+            KeyTypeRecommendation.Text = recommendation ?? string.Empty;
+            KeyTypeRecommendation.Visibility = string.IsNullOrEmpty(recommendation) ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void LoadMaintenanceWindows()

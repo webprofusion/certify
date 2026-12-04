@@ -27,12 +27,12 @@ namespace Certify.UI.Controls.Settings
             public string[] PowershellExecutionPolicies { get; } = ["Bypass", "RemoteSigned", "Unrestricted", "AllSigned", "Restricted"];
 
             public KeyValuePair<string, string>[] KeyTypeList = new KeyValuePair<string, string>[] {
-                new KeyValuePair<string,string>("ECDSA256", "ECDSA 256" ),
-                new KeyValuePair<string,string>("ECDSA384", "ECDSA 384" ),
-                new KeyValuePair<string,string>("ECDSA521", "ECDSA 521" ),
-                new KeyValuePair<string,string>("RS256", "RSA256 2048" ),
-                new KeyValuePair<string,string>("RS256_3072", "RSA256 3072" ),
-                new KeyValuePair<string,string>("RS256_4096", "RSA256 4096" )
+                new KeyValuePair<string,string>("ECDSA256", "ECDSA P-256" ),
+                new KeyValuePair<string,string>("ECDSA384", "ECDSA P-384 (recommended)" ),
+                new KeyValuePair<string,string>("ECDSA521", "ECDSA P-521" ),
+                new KeyValuePair<string,string>("RS256", "RSA 2048" ),
+                new KeyValuePair<string,string>("RS256_3072", "RSA 3072 (recommended)" ),
+                new KeyValuePair<string,string>("RS256_4096", "RSA 4096" )
             };
 
             public KeyValuePair<string, string>[] CsrCommonNameModeList = new KeyValuePair<string, string>[] {
@@ -145,12 +145,14 @@ namespace Certify.UI.Controls.Settings
 
             if (string.IsNullOrEmpty(EditModel.Prefs.DefaultKeyType))
             {
-                DefaultKeyType.SelectedValue = StandardKeyTypes.RSA256; // MS Exchange etc do not support ECDSA key types so we default to RSA 2048
+                DefaultKeyType.SelectedValue = StandardKeyTypes.DefaultKeyType; // MS Exchange etc do not support ECDSA key types so we default to RSA 3072
             }
             else
             {
                 DefaultKeyType.SelectedValue = EditModel.Prefs.DefaultKeyType;
             }
+
+            UpdateKeyTypeRecommendation();
 
             if (string.IsNullOrEmpty(EditModel.Prefs.CsrCommonNameMode))
             {
@@ -181,6 +183,25 @@ namespace Certify.UI.Controls.Settings
 
             EditModel.RaisePropertyChangedEvent(null);
 
+        }
+
+        private void DefaultKeyType_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateKeyTypeRecommendation();
+        }
+
+        private void UpdateKeyTypeRecommendation()
+        {
+            if (KeyTypeRecommendation == null)
+            {
+                return;
+            }
+
+            var selectedKeyType = DefaultKeyType?.SelectedValue?.ToString() ?? EditModel.Prefs?.DefaultKeyType;
+            var recommendation = StandardKeyTypes.GetKeyTypeRecommendation(selectedKeyType, isInstanceDefault: true);
+
+            KeyTypeRecommendation.Text = recommendation ?? string.Empty;
+            KeyTypeRecommendation.Visibility = string.IsNullOrEmpty(recommendation) ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private async void SettingsUpdated(object sender, RoutedEventArgs e)

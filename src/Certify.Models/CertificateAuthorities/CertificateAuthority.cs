@@ -91,6 +91,91 @@ namespace Certify.Models
         public const string ECDSA521 = "ECDSA521";
 
         /// <summary>
+        /// Default key type for new certificates when no explicit key type is configured.
+        /// </summary>
+        public const string DefaultKeyType = RSA256_3072;
+
+        /// <summary>
+        /// Returns a recommended stronger key type when the given key type is below current CA recommendations
+        /// (RSA 2048 to RSA 3072, ECDSA P-256 to ECDSA P-384), or null when no change is recommended.
+        /// </summary>
+        public static string? GetRecommendedKeyType(string? keyType)
+        {
+            switch (keyType)
+            {
+                case RSA256:
+                    return RSA256_3072;
+                case ECDSA256:
+                    return ECDSA384;
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Returns a user-facing recommendation when an instance default or managed certificate uses a key type
+        /// below current CA recommendations, or null when no change is recommended.
+        /// </summary>
+        public static string? GetKeyTypeRecommendation(
+            string? configuredKeyType,
+            string? currentCertificateKeyType = null,
+            string? instanceDefaultKeyType = null,
+            bool isInstanceDefault = false)
+        {
+            const string compatibilityNote = "Changing key types can affect compatibility with some deployment targets.";
+
+            static string RecommendedChoiceLabel(string keyType, string recommendedKeyType)
+            {
+                return keyType == RSA256
+                    ? $"{GetDisplayName(recommendedKeyType)} (or {GetDisplayName(ECDSA384)})"
+                    : GetDisplayName(recommendedKeyType);
+            }
+
+            if (isInstanceDefault)
+            {
+                var effectiveDefault = string.IsNullOrWhiteSpace(configuredKeyType) ? DefaultKeyType : configuredKeyType;
+                var recommended = GetRecommendedKeyType(effectiveDefault);
+                if (recommended == null)
+                {
+                    return null;
+                }
+
+                return $"{GetDisplayName(effectiveDefault)} is below current Certificate Authority recommendations. Consider switching the default to {RecommendedChoiceLabel(effectiveDefault!, recommended)}. {compatibilityNote}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(configuredKeyType))
+            {
+                var recommended = GetRecommendedKeyType(configuredKeyType);
+                if (recommended == null)
+                {
+                    return null;
+                }
+
+                return $"This certificate is configured to use {GetDisplayName(configuredKeyType)}, which is below current Certificate Authority recommendations. Consider switching to {RecommendedChoiceLabel(configuredKeyType!, recommended)}. {compatibilityNote}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(instanceDefaultKeyType))
+            {
+                var recommended = GetRecommendedKeyType(instanceDefaultKeyType);
+                if (recommended != null)
+                {
+                    return $"This certificate uses the instance default key type ({GetDisplayName(instanceDefaultKeyType)}), which is below current Certificate Authority recommendations. Consider switching to {RecommendedChoiceLabel(instanceDefaultKeyType!, recommended)} here or updating the instance default. {compatibilityNote}";
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(currentCertificateKeyType))
+            {
+                var recommended = GetRecommendedKeyType(currentCertificateKeyType);
+                if (recommended != null)
+                {
+                    return $"The current certificate uses {GetDisplayName(currentCertificateKeyType)}, which is below current Certificate Authority recommendations. Consider selecting {RecommendedChoiceLabel(currentCertificateKeyType!, recommended)} here or ensuring the instance default is updated. {compatibilityNote}";
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// A readable name for a key type, e.g. "RSA 2048" for RS256. RSA key sizes other than the standard ones are
         /// named RS256_{size}.
         /// </summary>

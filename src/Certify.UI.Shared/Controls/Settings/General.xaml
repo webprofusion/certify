@@ -135,7 +135,14 @@
                                                 x:Name="DefaultKeyType"
                                                 DisplayMemberPath="Value"
                                                 SelectedValue="{Binding Prefs.DefaultKeyType}"
-                                                SelectedValuePath="Key" />
+                                                SelectedValuePath="Key"
+                                                SelectionChanged="DefaultKeyType_SelectionChanged" />
+                                            <TextBlock
+                                                x:Name="KeyTypeRecommendation"
+                                                Margin="0,8,0,4"
+                                                Foreground="Orange"
+                                                TextWrapping="Wrap"
+                                                Visibility="Collapsed" />
                                         </StackPanel>
 
                                         <Label Content="Common Name (CN) Handling" />
