@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Certify.Core.Management.Access;
@@ -268,6 +269,100 @@ namespace Certify.Core.Tests.DataStores
                 // cleanup
                 await store.Delete<Role>(nameof(Role), role1.Id);
                 await store.Delete<Role>(nameof(Role), role2.Id);
+            }
+        }
+
+        /// <summary>
+        /// A read which fails has to throw. Returned as an empty list it cannot be told apart from a store which holds
+        /// nothing, and hub startup creates the default admin when the store holds no security principals.
+        /// </summary>
+        [TestMethod]
+        [DynamicData(nameof(TestDataStores))]
+        public async Task TestStoreReadFailureIsThrown(string storeType)
+        {
+            IConfigurationStore store;
+            string sqliteDbPath = null;
+
+            if (storeType == "sqlite")
+            {
+                const string dbName = "readfailuretest";
+
+                sqliteDbPath = Path.Combine(EnvironmentUtil.EnsuredAppDataPath(TEST_PATH), dbName + ".db");
+                DeleteSqliteDb(sqliteDbPath);
+
+                store = new SQLiteConfigurationStore(storageSubfolder: TEST_PATH, customDbFileName: dbName);
+
+                await store.Add(nameof(SecurityPrincipal), new SecurityPrincipal { Id = "readfailure_01", Username = "readfailure" });
+                Assert.HasCount(1, await store.GetItems<SecurityPrincipal>(nameof(SecurityPrincipal)), "precondition: the store can be read");
+
+                // replace the database with a file which is not one
+                DeleteSqliteDb(sqliteDbPath);
+                File.WriteAllText(sqliteDbPath, "this is not a database");
+            }
+            else
+            {
+                // the server is there, the database is not
+                var validConnectionString = storeType == "postgres" ? DataStoreTestContainers.PostgresConnectionString : DataStoreTestContainers.SqlServerConnectionString;
+                var connectionString = System.Text.RegularExpressions.Regex.Replace(validConnectionString, "Database=[^;]+", "Database=no_such_database");
+
+                Assert.AreNotEqual(validConnectionString, connectionString, "test setup: the connection string should name a database");
+
+                store = storeType == "postgres" ? new PostgresConfigurationStore(connectionString) : new SQLServerConfigurationStore(connectionString);
+            }
+
+            try
+            {
+                Exception readFailure = null;
+
+                try
+                {
+                    await store.GetItems<SecurityPrincipal>(nameof(SecurityPrincipal));
+                }
+                catch (Exception exp)
+                {
+                    readFailure = exp;
+                }
+
+                Assert.IsNotNull(readFailure, "a failed read must be thrown, not returned as an empty list");
+
+                Assert.IsFalse(await store.IsInitialised(), "a store which cannot be read is not initialised");
+
+                // the hub decides whether this is a first run from the principal list, so the failure has to reach it
+                var access = new AccessControl(_log, store);
+
+                Exception listFailure = null;
+
+                try
+                {
+                    await access.GetSecurityPrincipals(StandardSecurityPrincipals.System);
+                }
+                catch (Exception exp)
+                {
+                    listFailure = exp;
+                }
+
+                Assert.IsNotNull(listFailure, "the security principal list must not read as empty when the store cannot be read");
+            }
+            finally
+            {
+                if (sqliteDbPath != null)
+                {
+                    DeleteSqliteDb(sqliteDbPath);
+                }
+            }
+        }
+
+        private static void DeleteSqliteDb(string dbPath)
+        {
+            // pooled connections keep the database files open
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+            foreach (var file in new[] { dbPath, dbPath + "-wal", dbPath + "-shm" })
+            {
+                if (File.Exists(file))
+                {
+                    File.Delete(file);
+                }
             }
         }
 

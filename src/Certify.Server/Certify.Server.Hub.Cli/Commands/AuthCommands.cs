@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Certify.Server.Hub.Cli.Cli;
 using Certify.Server.Hub.Cli.Hub;
 
@@ -83,7 +84,18 @@ namespace Certify.Server.Hub.Cli.Commands
                     throw HubConnection.ErrorFromResponse(response, body);
                 }
 
-                var session = HubConnection.ParseSession(body) ?? throw new CliException("The hub accepted the sign in but returned no session tokens.");
+                var session = HubConnection.ParseSession(body);
+
+                if (session == null)
+                {
+                    // the hub answers a sign in with the default password without tokens, until a new password is set
+                    if (HubConnection.TryParseObject(body) is JsonObject refused && refused["isPasswordChangeRequired"]?.GetValueKind() == JsonValueKind.True)
+                    {
+                        throw CliException.Authentication("Sign in failed: this account still has the default password. Sign in to the hub in a browser to set a new one, or run 'certify-hub admin password-reset' on the hub machine.");
+                    }
+
+                    throw new CliException("The hub accepted the sign in but returned no session tokens.");
+                }
 
                 HubConnection.SaveSession(profiles, settings.ProfileName, settings.BaseUri, user, session);
 

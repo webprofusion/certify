@@ -80,7 +80,10 @@ namespace Certify.Server.Hub.Api.Services.LocalAdmin
                     PrincipalType = principal.PrincipalType.ToString(),
                     Provider = principal.Provider,
                     IsBuiltIn = principal.IsBuiltIn,
-                    IsAdministrator = await access.IsPrincipalInRole(principal.Id, StandardRoles.Administrator.Id)
+                    IsDisabled = principal.IsDisabled,
+
+                    // the role held, whether or not the principal is disabled and so unable to use it
+                    IsAdministrator = (await access.GetAssignedRoles(ContextUserId, principal.Id) ?? []).Any(a => a.RoleId == StandardRoles.Administrator.Id)
                 });
             }
 
@@ -116,7 +119,7 @@ namespace Certify.Server.Hub.Api.Services.LocalAdmin
             return await Complete(new LocalAdminResult
             {
                 IsSuccess = true,
-                Message = $"Password reset for {Describe(principal)}.",
+                Message = $"Password reset for {Describe(principal)}.{DisabledNote(principal)}",
                 PrincipalId = principal.Id,
                 Username = principal.Username,
                 GeneratedPassword = password
@@ -147,7 +150,7 @@ namespace Certify.Server.Hub.Api.Services.LocalAdmin
             return await Complete(new LocalAdminResult
             {
                 IsSuccess = true,
-                Message = $"{Describe(principal)} holds the Administrator role.",
+                Message = $"{Describe(principal)} holds the Administrator role.{DisabledNote(principal)}",
                 PrincipalId = principal.Id,
                 Username = principal.Username
             }, "Administrator role grant", caller);
@@ -291,6 +294,8 @@ namespace Certify.Server.Hub.Api.Services.LocalAdmin
         }
 
         private static string Describe(SecurityPrincipal principal) => string.IsNullOrWhiteSpace(principal.Username) ? principal.Id : $"'{principal.Username}' ({principal.Id})";
+
+        private static string DisabledNote(SecurityPrincipal principal) => principal.IsDisabled ? " This account is disabled, so it cannot sign in until an administrator enables it." : string.Empty;
 
         private static LocalAdminResult Failed(string message) => new() { IsSuccess = false, Message = message };
 

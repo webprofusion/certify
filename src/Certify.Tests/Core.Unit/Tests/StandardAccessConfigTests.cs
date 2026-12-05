@@ -464,6 +464,78 @@ namespace Certify.Tests.Core.Unit.Tests
             Assert.IsNotNull(await creds.GetUnlockedCredential(HubSharedConstants.MgmtHubJoiningCredId), "the joining key credential should be stored");
         }
 
+        [TestMethod]
+        public async Task ConfigureStandardUsersAndRolesDoesNotTreatAFailedReadAsAFirstRun()
+        {
+            var creds = new TestCredentialsManager();
+            var store = new ReadFailingStore(new MemoryObjectStore());
+            var access = new AccessControl(null, store);
+
+            const string changedPassword = "a-changed-password";
+
+            // an established hub whose default admin password has been changed
+            await AccessControlConfig.ConfigureStandardUsersAndRoles(access, creds);
+
+            Assert.IsTrue(await access.UpdateSecurityPrincipalPassword(
+                StandardSecurityPrincipals.System,
+                new SecurityPrincipalPasswordUpdate { SecurityPrincipalId = AdminId, NewPassword = changedPassword },
+                requirePasswordConfirmation: false,
+                bypassIntegrityCheck: true));
+
+            // the store cannot be read at the next startup, which must not look like a store with no principals
+            store.FailReadsOfItemType = nameof(SecurityPrincipal);
+
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => AccessControlConfig.ConfigureStandardUsersAndRoles(access, creds));
+
+            store.FailReadsOfItemType = null;
+
+            var admin = await access.GetSecurityPrincipal(StandardSecurityPrincipals.System, AdminId, includePassword: true);
+
+            Assert.IsTrue(access.IsPasswordValid(changedPassword, admin.Password), "the default admin must not be written again with the default password");
+        }
+
+        [TestMethod]
+        public async Task ConfigureStandardUsersAndRolesDoesNotReturnTheAdministratorRoleToTheBuiltInAdmin()
+        {
+            var creds = new TestCredentialsManager();
+
+            await AccessControlConfig.ConfigureStandardUsersAndRoles(_access, creds);
+
+            // a deployment which runs its own administrator and has taken the role from the built-in one
+            var ownAdmin = new SecurityPrincipal
+            {
+                Id = "ops_admin_02",
+                Username = "ops_admin",
+                Password = "a-long-enough-password",
+                PrincipalType = SecurityPrincipalType.User,
+                Provider = StandardIdentityProviders.INTERNAL
+            };
+
+            Assert.IsTrue((await _access.AddSecurityPrincipal(StandardSecurityPrincipals.System, ownAdmin, bypassIntegrityCheck: true)).IsSuccess);
+
+            Assert.IsTrue(await _access.AddAssignedRole(StandardSecurityPrincipals.System, new AssignedRole
+            {
+                Id = Guid.NewGuid().ToString(),
+                RoleId = StandardRoles.Administrator.Id,
+                SecurityPrincipalId = ownAdmin.Id
+            }, bypassIntegrityCheck: true));
+
+            var builtInAdminRole = (await _access.GetAssignedRoles(ownAdmin.Id, AdminId)).Single(a => a.RoleId == StandardRoles.Administrator.Id);
+
+            Assert.IsTrue(await _access.UpdateAssignedRoles(ownAdmin.Id, new SecurityPrincipalAssignedRoleUpdate
+            {
+                SecurityPrincipalId = AdminId,
+                RemovedAssignedRoles = [builtInAdminRole]
+            }));
+
+            Assert.IsFalse(await _access.IsPrincipalInRole(AdminId, StandardRoles.Administrator.Id), "precondition: the role was removed");
+
+            var restart = await AccessControlConfig.ConfigureStandardUsersAndRoles(_access, creds);
+
+            AssertNoProblems(restart);
+            Assert.IsFalse(await _access.IsPrincipalInRole(AdminId, StandardRoles.Administrator.Id), "a restart must not give the administrator role back to the built-in admin");
+        }
+
         #endregion
 
         private static void AssertNoProblems(StandardAccessConfigResult result)

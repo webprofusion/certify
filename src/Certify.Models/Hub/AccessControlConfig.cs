@@ -1031,6 +1031,17 @@ namespace Certify.Models.Hub
         public const string AdminSecurityPrincipalId = "admin_01";
 
         /// <summary>
+        /// Password the built-in admin is created with unless CERTIFY_ADMIN_DEFAULTPWD is set. It is public knowledge,
+        /// so a sign in using it has to change it and it cannot be set as a new password.
+        /// </summary>
+        public const string DefaultAdminPassword = "changeme!";
+
+        /// <summary>
+        /// Shortest password accepted when setting or changing a password
+        /// </summary>
+        public const int MinimumPasswordLength = 8;
+
+        /// <summary>
         /// Id of the service principal a hub uses to join itself as a managed instance.
         /// </summary>
         public const string ManagedInstanceSecurityPrincipalId = "managedinstance_sp_01";
@@ -1053,7 +1064,10 @@ namespace Certify.Models.Hub
             var adminSpId = AdminSecurityPrincipalId;
             var managedInstanceSpId = ManagedInstanceSecurityPrincipalId;
 
-            var users = await access.GetSecurityPrincipals(contextUserId) ?? [];
+            // A list which could not be read is not an empty one, so it must not be taken for a first run. The store
+            // throws on a failed read, and a missing list is treated the same way.
+            var users = await access.GetSecurityPrincipals(contextUserId)
+                ?? throw new InvalidOperationException("The security principals could not be read from the store.");
 
             // The default admin is only created when the store holds no security principals at all, i.e. a genuine
             // first run. Recreating it whenever this particular id is missing would resurrect, with the default
@@ -1068,7 +1082,7 @@ namespace Certify.Models.Hub
                     Description = "Primary default admin",
                     PrincipalType = SecurityPrincipalType.User,
                     Username = Environment.GetEnvironmentVariable("CERTIFY_ADMIN_DEFAULTUSERNAME") ?? "admin",
-                    Password = Environment.GetEnvironmentVariable("CERTIFY_ADMIN_DEFAULTPWD") ?? "changeme!",
+                    Password = Environment.GetEnvironmentVariable("CERTIFY_ADMIN_DEFAULTPWD") ?? DefaultAdminPassword,
                     Provider = StandardIdentityProviders.INTERNAL,
                     IsBuiltIn = true
                 };
@@ -1079,13 +1093,11 @@ namespace Certify.Models.Hub
                     return result;
                 }
 
-                users = await access.GetSecurityPrincipals(contextUserId) ?? [];
-            }
-
-            if (users.Any(u => u.Id == adminSpId))
-            {
-                // get assigned roles for admin and add the admin role if it is missing
+                // The admin role is given once, with the account. Checking it on every startup would hand the role
+                // back to a built-in admin an administrator had since taken it from.
                 _ = await EnsureAssignedRole(access, result, contextUserId, adminSpId, StandardRoles.Administrator.Id);
+
+                users = await access.GetSecurityPrincipals(contextUserId) ?? [];
             }
 
             // add managed instance service principal if not already present

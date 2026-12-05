@@ -43,7 +43,7 @@ namespace Certify.Tests.Core.Unit.Tests
         {
             var items = _store.Values
                     .Where((s => s.ItemType == itemType))
-                    .Select(s => (T)Convert.ChangeType(s, typeof(T)));
+                    .Select(s => Clone<T>(s));
 
             return Task.FromResult((items.ToList()));
         }
@@ -51,7 +51,15 @@ namespace Certify.Tests.Core.Unit.Tests
         public Task<T> Get<T>(string itemType, string id)
         {
             _store.TryGetValue(id, out var value);
-            return Task.FromResult((T)Convert.ChangeType(value, typeof(T)));
+            return Task.FromResult(Clone<T>(value));
+        }
+
+        /// <summary>
+        /// A read returns a copy, matching the store providers: a caller changing what it read does not change what is stored
+        /// </summary>
+        private static T Clone<T>(ConfigurationStoreItem item)
+        {
+            return item == null ? default : JsonConvert.DeserializeObject<T>(JsonConvert.SerializeObject((T)Convert.ChangeType(item, typeof(T))));
         }
 
         public Task Add<T>(string itemType, T item)

@@ -16,6 +16,11 @@
         /// </summary>
         public string Password { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Password to replace the current one with. Only used when the sign in reported that a password change is
+        /// required, see <see cref="AuthResponse.IsPasswordChangeRequired"/>.
+        /// </summary>
+        public string? NewPassword { get; set; }
     }
 
     /// <summary>
@@ -42,6 +47,12 @@
         public SecurityPrincipal? SecurityPrincipal { get; set; }
 
         public RoleStatus? RoleStatus { get; set; }
+
+        /// <summary>
+        /// The credentials were accepted but the password is the default one, so no tokens are issued until the sign
+        /// in is repeated with <see cref="AuthRequest.NewPassword"/> set.
+        /// </summary>
+        public bool IsPasswordChangeRequired { get; set; }
     }
 
     public class SecurityPrincipalPasswordCheck
@@ -63,6 +74,11 @@
         public bool IsSuccess { get; set; }
         public string Message { get; set; } = string.Empty;
         public SecurityPrincipal? SecurityPrincipal { get; set; }
+
+        /// <summary>
+        /// The password is correct but is the default one, so it has to be changed before the principal is signed in
+        /// </summary>
+        public bool IsPasswordChangeRequired { get; set; }
     }
 
     public class SecurityPrincipalPasswordUpdate

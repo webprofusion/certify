@@ -134,6 +134,18 @@ namespace Certify.Server.Hub.Api.Controllers
 
             if (validation.IsSuccess && validation.SecurityPrincipal != null)
             {
+                if (validation.IsPasswordChangeRequired)
+                {
+                    // The default password was used. No tokens are issued for it: the same request has to carry
+                    // its replacement, so the account cannot be used at all until the password has been changed.
+                    var passwordChange = await ChangeRequiredPassword(validation.SecurityPrincipal, login);
+
+                    if (passwordChange != null)
+                    {
+                        return Ok(passwordChange);
+                    }
+                }
+
                 var jwt = new Hub.Api.Services.JwtService(_config);
 
                 var refreshToken = jwt.GenerateRefreshToken();
@@ -174,6 +186,40 @@ namespace Certify.Server.Hub.Api.Controllers
         }
 
         /// <summary>
+        /// Replace a password which has to be changed with the new one supplied in the login request.
+        /// </summary>
+        /// <returns>null when the password was changed, otherwise the response telling the caller a change is required</returns>
+        private async Task<AuthResponse?> ChangeRequiredPassword(SecurityPrincipal principal, AuthRequest login)
+        {
+            if (string.IsNullOrEmpty(login.NewPassword))
+            {
+                return new AuthResponse
+                {
+                    IsSuccess = false,
+                    IsPasswordChangeRequired = true,
+                    Detail = "The default password must be changed before you can sign in."
+                };
+            }
+
+            var updated = await _client.UpdateSecurityPrincipalPassword(
+                new SecurityPrincipalPasswordUpdate(principal.Id, login.Password, login.NewPassword),
+                new AuthContext { UserId = principal.Id });
+
+            if (updated?.IsSuccess == true)
+            {
+                _logger.LogInformation("The default password for security principal {userId} was changed at sign in.", principal.Id);
+                return null;
+            }
+
+            return new AuthResponse
+            {
+                IsSuccess = false,
+                IsPasswordChangeRequired = true,
+                Detail = $"The new password was not accepted. It must be at least {AccessControlConfig.MinimumPasswordLength} characters and cannot be the default password."
+            };
+        }
+
+        /// <summary>
         /// Refresh users current auth token using refresh token
         /// </summary>
         /// <remarks>
@@ -203,6 +249,12 @@ namespace Certify.Server.Hub.Api.Controllers
 
                     var spList = await _client.GetSecurityPrincipals(CurrentAuthContext);
                     var sp = spList.Single(s => s.Id == userId);
+
+                    if (sp.IsDisabled)
+                    {
+                        _logger.LogWarning("Refresh token presented for disabled security principal {userId}.", userId);
+                        return Unauthorized();
+                    }
 
                     var jwtExpiryMinutes = double.Parse(_config["JwtSettings:authTokenExpirationInMinutes"] ?? "20");
                     var jwt = new Hub.Api.Services.JwtService(_config);
@@ -382,7 +434,7 @@ namespace Certify.Server.Hub.Api.Controllers
                 // Create or validate user in your system
                 var authResult = await ProcessUserAuthentication(userClaims, oidcState.Provider);
 
-                return Ok(authResult);
+                return authResult.IsSuccess ? Ok(authResult) : BadRequest(authResult);
             }
             catch (Exception ex)
             {
@@ -475,6 +527,12 @@ namespace Certify.Server.Hub.Api.Controllers
             var username = new[] { email, signInName }
                 .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u) && !spList.Any(s => s.Id != sp?.Id && string.Equals(s.Username, u, StringComparison.OrdinalIgnoreCase)))
                 ?? externalId;
+
+            if (sp?.IsDisabled == true)
+            {
+                _logger.LogWarning("OIDC sign in attempted for disabled security principal {userId}.", sp.Id);
+                return new AuthResponse { IsSuccess = false, Detail = "account_disabled" };
+            }
 
             if (sp != null && sp.Username == externalId && username != externalId)
             {

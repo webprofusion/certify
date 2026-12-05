@@ -66,8 +66,8 @@ namespace Certify.Server.Hub.Cli.Commands
                 }
 
                 ConsoleIO.WriteTable(
-                    ["Id", "Username", "Title", "Type", "Provider", "Administrator", "Built-in"],
-                    principals.Select(p => new[] { p.Id, p.Username, p.Title, p.PrincipalType, p.Provider, p.IsAdministrator ? "yes" : "", p.IsBuiltIn ? "yes" : "" }));
+                    ["Id", "Username", "Title", "Type", "Provider", "Administrator", "Built-in", "Disabled"],
+                    principals.Select(p => new[] { p.Id, p.Username, p.Title, p.PrincipalType, p.Provider, p.IsAdministrator ? "yes" : "", p.IsBuiltIn ? "yes" : "", p.IsDisabled ? "yes" : "" }));
 
                 return ExitCodes.Success;
             });

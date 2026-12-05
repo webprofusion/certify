@@ -110,6 +110,7 @@ namespace Certify.Models.Hub
         public string? Provider { get; set; }
         public bool IsBuiltIn { get; set; }
         public bool IsAdministrator { get; set; }
+        public bool IsDisabled { get; set; }
     }
 
     /// <summary>

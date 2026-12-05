@@ -100,7 +100,8 @@ namespace Certify.Core.Management.Access
                 return new ActionResult("Not authorized to add security principals.", false);
             }
 
-            var existing = await GetSecurityPrincipal(contextUserId, principal.Id);
+            // adding is an upsert in the store, so this check is all that stops an existing principal being replaced
+            var existing = await _store.Get<SecurityPrincipal>(nameof(SecurityPrincipal), principal.Id);
             if (existing != null)
             {
                 await AuditWarning("User {contextUserId} attempted to use AddSecurityPrincipal [{principalId}] which already exists.", contextUserId, principal?.Id);
@@ -173,6 +174,26 @@ namespace Certify.Core.Management.Access
                     }
 
                     updateSp.Username = username;
+                }
+
+                // an OIDC sign in refreshes a user's details as the system and has no say in whether they are disabled
+                if (!isExternalUserRefresh && principal.IsDisabled != updateSp.IsDisabled)
+                {
+                    if (principal.IsDisabled && updateSp.Id == contextUserId)
+                    {
+                        await AuditWarning("User {contextUserId} tried to disable themselves.", contextUserId);
+                        return new ActionResult("You cannot disable your own account.", false);
+                    }
+
+                    if (principal.IsDisabled && updateSp.Id == AccessControlConfig.ManagedInstanceSecurityPrincipalId)
+                    {
+                        await AuditWarning("User {contextUserId} tried to disable the built-in managed instance security principal [{principalId}].", contextUserId, updateSp.Id);
+                        return new ActionResult("The built-in managed instance service principal cannot be disabled, the hub uses it to connect its own instance.", false);
+                    }
+
+                    updateSp.IsDisabled = principal.IsDisabled;
+
+                    await AuditInformation("User {contextUserId} {change} security principal [{principalId}] {principalUsername}", contextUserId, principal.IsDisabled ? "disabled" : "enabled", updateSp.Id, updateSp.Username);
                 }
 
                 updateSp.Email = principal.Email;
@@ -252,23 +273,30 @@ namespace Certify.Core.Management.Access
 
         public async Task<SecurityPrincipal> GetSecurityPrincipal(string contextUserId, string id, bool includePassword = false)
         {
-            try
+            // a failed read is thrown rather than returned as null, which callers take to mean there is no such principal
+            var result = await _store.Get<SecurityPrincipal>(nameof(SecurityPrincipal), id);
+
+            if (!includePassword && result != null)
             {
-                var result = await _store.Get<SecurityPrincipal>(nameof(SecurityPrincipal), id);
-
-                if (!includePassword && result != null)
-                {
-                    result.Password = null;
-                }
-
-                return result;
+                result.Password = null;
             }
-            catch (Exception exp)
+
+            return result;
+        }
+
+        /// <summary>
+        /// A disabled principal keeps its roles and access tokens but is refused everything until it is enabled again
+        /// </summary>
+        private async Task<bool> IsPrincipalDisabled(string securityPrincipalId)
+        {
+            if (string.IsNullOrWhiteSpace(securityPrincipalId))
             {
-                await AuditError("User {contextUserId} attempted to retrieve security principal [{id}] but was not successful : {exp}", contextUserId, id, exp);
-
-                return default;
+                return false;
             }
+
+            var principal = await _store.Get<SecurityPrincipal>(nameof(SecurityPrincipal), securityPrincipalId);
+
+            return principal?.IsDisabled == true;
         }
 
         public async Task<SecurityPrincipal> GetSecurityPrincipalByUsername(string contextUserId, string username, bool includePassword = false)
@@ -357,9 +385,16 @@ namespace Certify.Core.Management.Access
                 return false;
             }
 
-            if (contextUserId == StandardSecurityPrincipals.System || contextUserId == principalId)
+            if (contextUserId == StandardSecurityPrincipals.System)
             {
                 return true;
+            }
+
+            if (contextUserId == principalId)
+            {
+                // a disabled principal still holding a sign in is refused its own roles as well, which is what the
+                // API layer reads to decide whether a caller is an administrator
+                return !await IsPrincipalDisabled(principalId);
             }
 
             return await IsPrincipalInRole(contextUserId, StandardRoles.Administrator.Id);
@@ -371,6 +406,11 @@ namespace Certify.Core.Management.Access
             {
                 AllowUnscopedResources = check.AllowUnscopedResources
             };
+
+            if (await IsPrincipalDisabled(check.SecurityPrincipalId))
+            {
+                return result;
+            }
 
             // TODO: cache results for performance based on last update of access control config, which will be largely static
 
@@ -448,6 +488,12 @@ namespace Certify.Core.Management.Access
             if (knownAssignedToken == null)
             {
                 return new ActionResult<AccessTokenAuthorizationContext>("Access token unknown, expired or revoked.", false);
+            }
+
+            if (await IsPrincipalDisabled(knownAssignedToken.SecurityPrincipalId))
+            {
+                await AuditWarning("Access token presented for disabled security principal [{securityPrincipalId}].", knownAssignedToken.SecurityPrincipalId);
+                return new ActionResult<AccessTokenAuthorizationContext>("Access token belongs to a disabled security principal.", false);
             }
 
             // A token is scoped to AssignedRole ids, not role ids, so removing and re-assigning a role leaves the
@@ -529,14 +575,13 @@ namespace Certify.Core.Management.Access
         {
             var assignedRoles = await _store.GetItems<AssignedRole>(nameof(AssignedRole));
 
-            if (assignedRoles.Any(a => a.RoleId == roleId && a.SecurityPrincipalId == securityPrincipalId))
-            {
-                return true;
-            }
-            else
+            if (!assignedRoles.Any(a => a.RoleId == roleId && a.SecurityPrincipalId == securityPrincipalId))
             {
                 return false;
             }
+
+            // the role stays assigned while a principal is disabled, but does not count
+            return !await IsPrincipalDisabled(securityPrincipalId);
         }
 
         public async Task<bool> AddResourcePolicy(string contextUserId, ResourcePolicy resourcePolicy, bool bypassIntegrityCheck = false)
@@ -560,7 +605,7 @@ namespace Certify.Core.Management.Access
         /// This applies only to a password supplied by a caller. Principals created without one, such as managed
         /// instance and other automated principals, are still given a generated password instead.
         /// </summary>
-        public const int MinimumPasswordLength = 8;
+        public const int MinimumPasswordLength = AccessControlConfig.MinimumPasswordLength;
 
         /// <param name="bypassIntegrityCheck">
         /// Skips the self-or-administrator check. Only for callers which establish their authority some other way, such
@@ -577,6 +622,12 @@ namespace Certify.Core.Management.Access
             if (string.IsNullOrWhiteSpace(passwordUpdate.NewPassword) || passwordUpdate.NewPassword.Length < MinimumPasswordLength)
             {
                 await AuditWarning("User {contextUserId} attempted to set a password for [{id}] which is shorter than the minimum length.", contextUserId, passwordUpdate.SecurityPrincipalId);
+                return false;
+            }
+
+            if (passwordUpdate.NewPassword == AccessControlConfig.DefaultAdminPassword)
+            {
+                await AuditWarning("User {contextUserId} attempted to set the default password for [{id}].", contextUserId, passwordUpdate.SecurityPrincipalId);
                 return false;
             }
 
@@ -878,12 +929,19 @@ namespace Certify.Core.Management.Access
                                 await GetSecurityPrincipalByUsername(contextUserId, passwordCheck.Username, includePassword: true) :
                                 await GetSecurityPrincipal(contextUserId, passwordCheck.SecurityPrincipalId, includePassword: true);
 
-            if (principal != null && principal.PrincipalType == SecurityPrincipalType.User && IsPasswordValid(passwordCheck.Password, principal.Password))
+            if (principal != null && principal.PrincipalType == SecurityPrincipalType.User && !principal.IsDisabled && IsPasswordValid(passwordCheck.Password, principal.Password))
             {
                 // The principal was fetched with includePassword so the hash could be checked. Clear it before returning
                 principal.Password = null;
 
-                return new SecurityPrincipalCheckResponse { IsSuccess = true, SecurityPrincipal = principal };
+                return new SecurityPrincipalCheckResponse
+                {
+                    IsSuccess = true,
+                    SecurityPrincipal = principal,
+
+                    // the default password is public knowledge, so whoever holds it has to replace it before they are signed in
+                    IsPasswordChangeRequired = passwordCheck.Password == AccessControlConfig.DefaultAdminPassword
+                };
             }
             else
             {
@@ -894,6 +952,10 @@ namespace Certify.Core.Management.Access
                 else if (principal.PrincipalType != SecurityPrincipalType.User)
                 {
                     return new SecurityPrincipalCheckResponse { IsSuccess = false, Message = "Invalid security principal for password based login" };
+                }
+                else if (principal.IsDisabled)
+                {
+                    return new SecurityPrincipalCheckResponse { IsSuccess = false, Message = "Security principal is disabled" };
                 }
                 else
                 {

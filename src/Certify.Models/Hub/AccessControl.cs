@@ -45,6 +45,12 @@ namespace Certify.Models.Hub
         public bool IsBuiltIn { get; set; }
 
         /// <summary>
+        /// A disabled principal cannot sign in or use its access tokens and is refused every action. It keeps its roles
+        /// and tokens, which apply again once it is enabled.
+        /// </summary>
+        public bool IsDisabled { get; set; }
+
+        /// <summary>
         /// Tags associated with this security principal (populated when querying with tag info)
         /// </summary>
         public List<TagSummary>? Tags { get; set; }
