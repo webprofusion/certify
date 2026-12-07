@@ -820,7 +820,7 @@ namespace Certify.Core.Tests.Unit
             }
 
             public CertificateController Certificates()
-                => WithCaller(new CertificateController(NullLogger<CertificateController>.Instance, Client.Object, _mgmtApi));
+                => WithCaller(new CertificateController(NullLogger<CertificateController>.Instance, Client.Object, _mgmtApi, new TempCertificateDownloadStore()));
 
             public PreviewController Previews()
                 => WithCaller(new PreviewController(NullLogger<PreviewController>.Instance, Client.Object, _mgmtApi));

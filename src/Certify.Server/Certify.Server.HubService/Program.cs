@@ -333,6 +333,7 @@ builder.Services.AddSingleton<IInstanceManagementStateProvider, InstanceManageme
 builder.Services.TryAddTransient<ManagedInstanceRequestAuthValidator>();
 
 builder.Services.AddTransient<ManagementAPI>();
+builder.Services.AddSingleton<TempCertificateDownloadStore>();
 builder.Services.AddSingleton<ExternalSubscriberNotificationService>();
 builder.Services.AddSingleton<UserInterfaceStatusBroadcaster>();
 

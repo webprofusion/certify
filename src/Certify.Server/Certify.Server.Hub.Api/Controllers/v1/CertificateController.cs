@@ -26,18 +26,25 @@ namespace Certify.Server.Hub.Api.Controllers
 
         private ManagementAPI _mgmtAPI;
 
+        private readonly TempCertificateDownloadStore _tempDownloadStore;
+
         /// <summary>
         /// Constructor
         /// </summary>
         /// <param name="logger"></param>
         /// <param name="client"></param>
         /// <param name="mgmtApi"></param>
-        public CertificateController(ILogger<CertificateController> logger, ICertifyInternalApiClient client, ManagementAPI mgmtApi)
+        /// <param name="tempDownloadStore"></param>
+        public CertificateController(ILogger<CertificateController> logger, ICertifyInternalApiClient client, ManagementAPI mgmtApi, TempCertificateDownloadStore tempDownloadStore)
         {
             _logger = logger;
             _client = client;
 
             _mgmtAPI = mgmtApi;
+
+            // the one store registered with the host: a controller is created per request, so a store of its own would
+            // lose a prepared download before it could be fetched
+            _tempDownloadStore = tempDownloadStore;
         }
 
         /// <summary>
@@ -164,6 +171,206 @@ namespace Certify.Server.Hub.Api.Controllers
         }
 
         /// <summary>
+        /// Prepare a short-lived, capability-URL download for a managed certificate so consumers that cannot send Hub authentication headers
+        /// (such as pull-only network appliances or scripts) can fetch the certificate directly.
+        /// </summary>
+        [HttpPost]
+        [Route("/api/v1/certificate/{instanceId}/download/{managedCertId}/temp")]
+        [AuthorizedApi]
+        [ProducesResponseType(typeof(TempCertificateDownloadResponse), StatusCodes.Status200OK)]
+        public async Task<IActionResult> PrepareTempDownload(string instanceId, string managedCertId, [FromBody] TempCertificateDownloadRequest? request)
+        {
+            request ??= new TempCertificateDownloadRequest();
+
+            var holdsDownload = (await CheckRequestAuthorized(_client, new AccessCheck(default!, ResourceTypes.Certificate, StandardResourceActions.CertificateDownload))).IsSuccess;
+
+            string? instancePrincipalId = null;
+            string? callerInstanceId = null;
+
+            if (!holdsDownload)
+            {
+                var caller = await CheckManagedInstanceCaller();
+                if (!caller.IsSuccess)
+                {
+                    return Problem(detail: caller.Message, statusCode: (int)HttpStatusCode.Unauthorized);
+                }
+
+                instancePrincipalId = caller.Result.SecurityPrincipalId;
+                callerInstanceId = caller.Result.InstanceId;
+            }
+
+            var lookup = await _mgmtAPI.FetchManagedCertificate(instanceId, managedCertId);
+            var managedCert = lookup.Value;
+
+            if (managedCert == null)
+            {
+                return InstanceQueryProblem(lookup);
+            }
+
+            var isOwnInstanceCertificate = !string.IsNullOrWhiteSpace(callerInstanceId)
+                && string.Equals(callerInstanceId, instanceId, StringComparison.OrdinalIgnoreCase);
+
+            if (!isOwnInstanceCertificate)
+            {
+                var tags = await HubItemTags.GetItemTags(_client, TaggedItemTypes.ManagedCertificate, instanceId, managedCertId);
+                var downloadCheck = CertificateDownloadCheck(instancePrincipalId, managedCert, tags, scopedAssignedRoles: null);
+
+                var permitted = instancePrincipalId == null
+                    ? await IsAuthorized(_client, downloadCheck)
+                    : await _client.CheckSecurityPrincipalHasAccess(downloadCheck, new AuthContext { UserId = instancePrincipalId });
+
+                if (!permitted)
+                {
+                    return Problem(
+                        detail: instancePrincipalId == null
+                            ? "Not permitted to download this certificate: it is outside the tag scope or domain restrictions on your role assignments."
+                            : "Managed instance is not permitted to download this certificate.",
+                        statusCode: (int)HttpStatusCode.Unauthorized);
+                }
+            }
+
+            var format = string.IsNullOrWhiteSpace(request.Format) ? "pfx" : request.Format.Trim().ToLowerInvariant();
+            var wantsReencryptedPfx = format == "pfx" && (request.GeneratePassphrase || !string.IsNullOrEmpty(request.Passphrase));
+            var exportFormat = wantsReencryptedPfx ? "pem_fullchain_key" : format;
+
+            var export = await _mgmtAPI.FetchCertificateExport(instanceId, managedCertId, exportFormat, request.StrictExport);
+            if (!export.IsReplied)
+            {
+                return InstanceQueryProblem(export);
+            }
+
+            var exportResult = export.Value;
+            if (exportResult?.IsSuccess != true || exportResult.Result == null)
+            {
+                return Problem(detail: exportResult?.Message ?? "The instance did not return the certificate export.", statusCode: (int)HttpStatusCode.BadRequest);
+            }
+
+            byte[] payloadBytes;
+            string? effectivePassphrase = null;
+
+            if (wantsReencryptedPfx)
+            {
+                effectivePassphrase = request.GeneratePassphrase
+                    ? TempCertificateDownloadStore.GeneratePassphrase()
+                    : request.Passphrase;
+
+                try
+                {
+                    payloadBytes = TempCertificateDownloadStore.BuildPkcs12FromPem(exportResult.Result, effectivePassphrase!);
+                }
+                catch (Exception ex)
+                {
+                    return Problem(detail: $"Could not package PKCS#12 certificate: {ex.Message}", statusCode: (int)HttpStatusCode.BadRequest);
+                }
+            }
+            else
+            {
+                payloadBytes = exportResult.Result;
+            }
+
+            var ownerPrincipalId = instancePrincipalId ?? CurrentAuthContext?.UserId;
+            var staged = _tempDownloadStore.Stage(
+                payloadBytes,
+                format,
+                instanceId,
+                managedCertId,
+                ownerPrincipalId,
+                request.TtlSeconds,
+                request.MaxDownloads);
+
+            if (staged == null)
+            {
+                return Problem(detail: "Too many active temporary certificate downloads. Try again shortly.", statusCode: (int)HttpStatusCode.TooManyRequests);
+            }
+
+            var relativeUrl = $"/api/v1/certificate/temp/{staged.Token}{staged.FileExtension}";
+            var downloadUrl = Request?.Host.HasValue == true
+                ? $"{Request.Scheme}://{Request.Host}{Request.PathBase}{relativeUrl}"
+                : relativeUrl;
+
+            _logger.LogInformation(
+                "Prepared temporary certificate download for instance {InstanceId}, certificate {ManagedCertId}, format {Format}, maxDownloads {MaxDownloads}, expiresAt {ExpiresAt}",
+                instanceId,
+                managedCertId,
+                format,
+                staged.MaxDownloads,
+                staged.ExpiresAt);
+
+            return Ok(new TempCertificateDownloadResponse
+            {
+                Token = staged.Token,
+                DownloadUrl = downloadUrl,
+                RelativeUrl = relativeUrl,
+                Passphrase = effectivePassphrase,
+                ExpiresAt = staged.ExpiresAt,
+                MaxDownloads = staged.MaxDownloads
+            });
+        }
+
+        /// <summary>
+        /// Download a previously prepared temporary certificate using its capability token.
+        /// </summary>
+        [HttpGet]
+        [Route("/api/v1/certificate/temp/{token}")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public IActionResult DownloadTemp(string token)
+        {
+            if (!_tempDownloadStore.TryConsume(token, out var payload) || payload == null)
+            {
+                return NotFound();
+            }
+
+            if (Response != null)
+            {
+                Response.Headers.CacheControl = "no-store, no-cache";
+                Response.Headers.Pragma = "no-cache";
+                Response.Headers["X-Content-Type-Options"] = "nosniff";
+            }
+
+            _logger.LogInformation(
+                "Served temporary certificate download for instance {InstanceId}, certificate {ManagedCertId}, format {Format}, remoteIp {RemoteIp}",
+                payload.InstanceId,
+                payload.ManagedCertId,
+                payload.Format,
+                HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown");
+
+            return new FileContentResult(payload.Content, payload.ContentType)
+            {
+                FileDownloadName = payload.FileName
+            };
+        }
+
+        /// <summary>
+        /// Revoke a previously prepared temporary certificate download before it expires.
+        /// </summary>
+        [HttpDelete]
+        [Route("/api/v1/certificate/temp/{token}")]
+        [AuthorizedApi]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        public async Task<IActionResult> RevokeTempDownload(string token)
+        {
+            var holdsDownload = (await CheckRequestAuthorized(_client, new AccessCheck(default!, ResourceTypes.Certificate, StandardResourceActions.CertificateDownload))).IsSuccess;
+
+            string? requiredOwnerPrincipalId = null;
+
+            if (!holdsDownload)
+            {
+                var caller = await CheckManagedInstanceCaller();
+                if (!caller.IsSuccess)
+                {
+                    return Problem(detail: caller.Message, statusCode: (int)HttpStatusCode.Unauthorized);
+                }
+
+                requiredOwnerPrincipalId = caller.Result.SecurityPrincipalId;
+            }
+
+            _tempDownloadStore.TryRevoke(token, requiredOwnerPrincipalId);
+            return NoContent();
+        }
+
+        /// <summary>
         /// The response when the instance holding a certificate gave no usable answer, saying why: an instance which
         /// cannot be reached is reported as unavailable or timed out, so it is not mistaken for a missing certificate
         /// </summary>
@@ -186,33 +393,44 @@ namespace Certify.Server.Hub.Api.Controllers
         /// </summary>
         private async Task<Certify.Models.Config.ActionResult<string>> CheckManagedInstanceSubscriptionCaller()
         {
+            var caller = await CheckManagedInstanceCaller();
+            if (!caller.IsSuccess)
+            {
+                return new Certify.Models.Config.ActionResult<string>(caller.Message, false);
+            }
+
+            return new Certify.Models.Config.ActionResult<string>("Authenticated as managed instance subscription consumer", true, caller.Result.SecurityPrincipalId);
+        }
+
+        private async Task<Certify.Models.Config.ActionResult<(string InstanceId, string SecurityPrincipalId)>> CheckManagedInstanceCaller()
+        {
             // the caller's credentials were resolved by the authentication middleware, so this asks whether the
             // principal they authenticated as may join the hub - it does not resolve their token a second time
             if (!await IsAuthorized(_client, new AccessCheck(default!, ResourceTypes.ManagedInstance, StandardResourceActions.ManagementHubInstanceJoin)))
             {
-                return new Certify.Models.Config.ActionResult<string>("Caller is not authorized to join the hub as a managed instance.", false);
+                return new Certify.Models.Config.ActionResult<(string, string)>("Caller is not authorized to join the hub as a managed instance.", false);
             }
 
             var requestingInstanceId = Request.Headers["X-Certify-HubAssignedId"].ToString();
             if (string.IsNullOrWhiteSpace(requestingInstanceId))
             {
-                return new Certify.Models.Config.ActionResult<string>("X-Certify-HubAssignedId header is required.", false);
+                return new Certify.Models.Config.ActionResult<(string, string)>("X-Certify-HubAssignedId header is required.", false);
             }
 
             var instanceAuth = await ValidateManagedInstanceRequestAuthAsync();
             if (!instanceAuth.IsSuccess)
             {
-                return new Certify.Models.Config.ActionResult<string>(instanceAuth.Message, false);
+                return new Certify.Models.Config.ActionResult<(string, string)>(instanceAuth.Message, false);
             }
 
             var matchingInstance = instanceAuth.ManagedInstance;
 
             if (matchingInstance == null || string.IsNullOrWhiteSpace(matchingInstance.SecurityPrincipalId))
             {
-                return new Certify.Models.Config.ActionResult<string>("Managed instance is not registered with a linked security principal.", false);
+                return new Certify.Models.Config.ActionResult<(string, string)>("Managed instance is not registered with a linked security principal.", false);
             }
 
-            return new Certify.Models.Config.ActionResult<string>("Authenticated as managed instance subscription consumer", true, matchingInstance.SecurityPrincipalId);
+            return new Certify.Models.Config.ActionResult<(string, string)>("Authenticated as managed instance", true, (matchingInstance.InstanceId, matchingInstance.SecurityPrincipalId));
         }
 
         [HttpGet]

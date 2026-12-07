@@ -54,7 +54,7 @@ namespace Certify.UI.Utils
                 "azure" or "aws-certificate-manager" => FontAwesome.WPF.FontAwesomeIcon.Cloud,
                 "apache" or "nginx" or "tomcat" or "server" => FontAwesome.WPF.FontAwesomeIcon.Server,
                 "load-balancer" or "f5" or "progress" => FontAwesome.WPF.FontAwesomeIcon.Server,
-                "fortinet" or "palo-alto" or "firewall" or "cisco" => FontAwesome.WPF.FontAwesomeIcon.Shield,
+                "fortinet" or "palo-alto" or "firewall" or "cisco" or "aruba" => FontAwesome.WPF.FontAwesomeIcon.Shield,
                 "file-export" => FontAwesome.WPF.FontAwesomeIcon.Download,
                 "powershell" or "terminal" => FontAwesome.WPF.FontAwesomeIcon.Terminal,
                 "webhook" => FontAwesome.WPF.FontAwesomeIcon.ShareAlt,

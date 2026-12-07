@@ -362,18 +362,20 @@ namespace Certify.Management
             var runner = new DeploymentTaskRunner(
                 _pluginManager.DeploymentTaskProviders,
                 _credentialsManager,
-                GetDeploymentContext(),
+                await GetDeploymentContextAsync(),
                 _tc,
                 _loggingLevelSwitch);
 
             return await runner.Run(log, isPreviewOnly, skipDeferredTasks, result, taskList, forceTaskExecute, evaluateAgainstPrimaryRequestStatus, reportTaskProgress);
         }
 
-        private DeploymentContext GetDeploymentContext() => new DeploymentContext
+        private async Task<DeploymentContext> GetDeploymentContextAsync() => new DeploymentContext
         {
             PowershellExecutionPolicy = _serverConfig.PowershellExecutionPolicy,
             UseModernPFXAlgs = CoreAppSettings.Current.UseModernPFXAlgs,
-            IsManagementHubAvailable = IsManagementHubAvailable()
+            IsManagementHubAvailable = IsManagementHubAvailable(),
+            HubAssignedInstanceId = _serverConfig.HubAssignedInstanceId,
+            ManagementHubApiClient = await CreateManagedInstanceHubApiClientAsync()
         };
 
         /// <summary>
@@ -412,7 +414,7 @@ namespace Certify.Management
                 // not a preview: this checks the task's settings as it is saved. In a preview providers also try the task
                 // against its target (e.g. signing in to a device), which would stop a task being saved while the target
                 // can't be reached
-                var execParams = new DeploymentTaskExecutionParams(null, _credentialsManager, managedCertificate, taskConfig, credentials, false, provider?.GetDefinition(), GetDeploymentContext(), CancellationToken.None);
+                var execParams = new DeploymentTaskExecutionParams(null, _credentialsManager, managedCertificate, taskConfig, credentials, false, provider?.GetDefinition(), await GetDeploymentContextAsync(), CancellationToken.None);
                 var validationResult = await provider.Validate(execParams);
                 return validationResult;
             }

@@ -9,7 +9,6 @@ using Certify.Models.Providers;
 
 namespace Certify.Providers.DeploymentTasks
 {
-
     public class DeploymentContext
     {
         public string PowershellExecutionPolicy { get; set; } = "Unrestricted";
@@ -23,6 +22,17 @@ namespace Certify.Providers.DeploymentTasks
         /// True if this instance is a Management Hub or is joined to one, so tasks which require the hub can run
         /// </summary>
         public bool IsManagementHubAvailable { get; set; }
+
+        /// <summary>
+        /// Hub-assigned instance ID of this instance when connected to (or acting as) a Management Hub
+        /// </summary>
+        public string HubAssignedInstanceId { get; set; }
+
+        /// <summary>
+        /// Authenticated Management Hub API client (Certify.Server.Hub.Api.Client) configured with the Hub URL
+        /// and this instance's Managed Instance identity, when available
+        /// </summary>
+        public object ManagementHubApiClient { get; set; }
     }
 
     public class DeploymentTaskExecutionParams

@@ -141,5 +141,55 @@ namespace Certify.Management
 
             return null;
         }
+
+        /// <summary>
+        /// Creates a Management Hub API client configured with this instance's resolved Management Hub URL
+        /// and Managed Instance identity credentials, for use by deployment tasks that need to call the Hub API.
+        /// Returns null when the Hub URL or joining credentials are not configured.
+        /// </summary>
+        private async Task<Certify.Server.Hub.Api.Client?> CreateManagedInstanceHubApiClientAsync()
+        {
+            var hubApiBase = ResolveManagementHubUri().Api?.Trim().TrimEnd('/');
+            if (string.IsNullOrWhiteSpace(hubApiBase))
+            {
+                return null;
+            }
+
+            var secret = await GetHubClientSecret(null);
+            if (secret == null || string.IsNullOrWhiteSpace(secret.ClientId) || string.IsNullOrWhiteSpace(secret.Secret))
+            {
+                return null;
+            }
+
+            var requestContext = await CreateManagementHubRequestContext(
+                hubApiBase,
+                secret,
+                useHubJoiningCredentials: true,
+                ifNoneMatch: null);
+
+            var httpClient = _hubApiMessageHandler != null
+                ? new HttpClient(_hubApiMessageHandler, disposeHandler: false)
+                : new HttpClient(CreateHubApiMessageHandler());
+
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation("X-Client-ID", requestContext.ClientId);
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation("X-Client-Secret", requestContext.Secret);
+
+            if (!string.IsNullOrWhiteSpace(requestContext.HubAssignedInstanceId))
+            {
+                httpClient.DefaultRequestHeaders.TryAddWithoutValidation(Models.Hub.ManagedInstanceRequestAuth.HubAssignedIdHeaderName, requestContext.HubAssignedInstanceId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(requestContext.InstanceVersion))
+            {
+                httpClient.DefaultRequestHeaders.TryAddWithoutValidation(Models.Hub.ManagedInstanceRequestAuth.InstanceVersionHeaderName, requestContext.InstanceVersion);
+            }
+
+            return new Certify.Server.Hub.Api.Client(httpClient)
+            {
+                BaseUrl = hubApiBase + "/",
+                ManagedInstanceRequestAuthInstanceId = requestContext.HubAssignedInstanceId,
+                ManagedInstanceRequestAuthSecret = requestContext.RequestAuthSecret
+            };
+        }
     }
 }

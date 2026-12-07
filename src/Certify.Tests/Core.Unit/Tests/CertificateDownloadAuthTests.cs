@@ -554,7 +554,7 @@ namespace Certify.Core.Tests.Unit
                 certifyManager.Object,
                 NullLogger<ManagementAPI>.Instance);
 
-            var controller = new CertificateController(NullLogger<CertificateController>.Instance, client, mgmtApi)
+            var controller = new CertificateController(NullLogger<CertificateController>.Instance, client, mgmtApi, new TempCertificateDownloadStore())
             {
                 ControllerContext = new ControllerContext { HttpContext = CreateRequestContext(caller, signRequest, client) }
             };
