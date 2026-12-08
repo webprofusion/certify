@@ -153,6 +153,11 @@ namespace Certify.Models.Hub
         public const string AcmeAccountDelete = "acmeaccount_delete_action";
         public const string AcmeAccountList = "acmeaccount_list_action";
 
+        /// <summary>
+        /// Fetch an ACME account with its account key, to add the same account to another instance
+        /// </summary>
+        public const string AcmeAccountExport = "acmeaccount_export_action";
+
         public const string StoredCredentialAdd = "storedcredential_add_action";
         public const string StoredCredentialUpdate = "storedcredential_update_action";
         public const string StoredCredentialDelete = "storedcredential_delete_action";
@@ -298,6 +303,7 @@ namespace Certify.Models.Hub
                 new(StandardResourceActions.AcmeAccountUpdate, "Update ACME Account", ResourceTypes.AcmeAccount),
                 new(StandardResourceActions.AcmeAccountDelete, "Delete ACME Account", ResourceTypes.AcmeAccount),
                 new(StandardResourceActions.AcmeAccountList, "List ACME Accounts", ResourceTypes.AcmeAccount),
+                new(StandardResourceActions.AcmeAccountExport, "Export ACME Account With Account Key", ResourceTypes.AcmeAccount),
 
                 new(StandardResourceActions.StoredCredentialAdd, "Add New Stored Credential", ResourceTypes.StoredCredential),
                 new(StandardResourceActions.StoredCredentialUpdate, "Update Stored Credential", ResourceTypes.StoredCredential),
@@ -567,7 +573,8 @@ namespace Certify.Models.Hub
                         StandardResourceActions.AcmeAccountList,
                         StandardResourceActions.AcmeAccountAdd,
                         StandardResourceActions.AcmeAccountUpdate,
-                        StandardResourceActions.AcmeAccountDelete
+                        StandardResourceActions.AcmeAccountDelete,
+                        StandardResourceActions.AcmeAccountExport
                     ]
                 },
                 new() {

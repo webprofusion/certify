@@ -14,7 +14,7 @@ namespace Certify.Tests.Core.Unit.Tests
 {
     /// <summary>
     /// The account private key and EAB key are only used by the instance holding an ACME account, so the instance does
-    /// not send them to the hub when it lists its accounts
+    /// not send them to the hub when it lists its accounts. The account key is only sent when an account is exported.
     /// </summary>
     [TestClass]
     public class HubAcmeAccountSecretsTests
@@ -69,6 +69,36 @@ namespace Certify.Tests.Core.Unit.Tests
             Assert.AreEqual("https://acme.example.com/acct/1", account.AccountURI);
             Assert.AreEqual("ab:cd", account.AccountFingerprint);
             Assert.AreEqual("eab-1", account.EabKeyId);
+        }
+
+        [TestMethod]
+        public async Task ExportAcmeAccountCommand_SendsAccountKeyWithoutEabKey()
+        {
+            // an existing account is added to another instance from its account URI and key alone
+            var manager = CreateManager();
+
+            var result = await manager.PerformHubCommandWithResult(new InstanceCommandRequest(ManagementHubCommands.ExportAcmeAccount, [new("storageKey", "acct-1")]));
+
+            Assert.IsFalse(result.Value.Contains(EabKey), "the EAB key should not be sent to the hub");
+
+            var export = (AcmeAccountExportResult)result.ObjectValue;
+            Assert.IsTrue(export.IsSuccess, export.Message);
+            Assert.AreEqual("https://acme.example.com/acct/1", export.Result.AccountURI);
+            Assert.AreEqual(AccountKey, export.Result.AccountKey);
+            Assert.IsNull(export.Result.EabKey);
+        }
+
+        [TestMethod]
+        public async Task ExportAcmeAccountCommand_UnknownAccount_ReportsNotFound()
+        {
+            var manager = CreateManager();
+
+            var result = await manager.PerformHubCommandWithResult(new InstanceCommandRequest(ManagementHubCommands.ExportAcmeAccount, [new("storageKey", "not-an-account")]));
+
+            var export = (AcmeAccountExportResult)result.ObjectValue;
+            Assert.IsFalse(export.IsSuccess);
+            Assert.AreEqual("Account not found.", export.Message);
+            Assert.IsNull(export.Result);
         }
 
         [TestMethod]

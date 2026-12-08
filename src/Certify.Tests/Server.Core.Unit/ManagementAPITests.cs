@@ -241,6 +241,94 @@ namespace Certify.Tests.Server.Core.Unit
         }
 
         [TestMethod]
+        public async Task RemoveAcmeAccount_ReturnsAFailedResult_WhenTheInstanceDoesNotReply()
+        {
+            // no result at all becomes an empty API response, which the caller cannot tell from a completed removal
+            var stateProvider = new Mock<IInstanceManagementStateProvider>();
+            stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+            stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-1");
+            stateProvider
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
+                .ReturnsAsync((InstanceCommandResult?)null);
+
+            var hubClients = new Mock<IHubClients<IInstanceManagementHub>>();
+            hubClients.Setup(x => x.Client("conn-1")).Returns(Mock.Of<IInstanceManagementHub>());
+
+            var hubContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
+            hubContext.SetupGet(x => x.Clients).Returns(hubClients.Object);
+
+            var managementApi = new ManagementAPI(
+                stateProvider.Object,
+                hubContext.Object,
+                CreateManagerMock().Object,
+                Mock.Of<ILogger<ManagementAPI>>());
+
+            var result = await managementApi.RemoveAcmeAccount("remote-1", "acct-1", deactivate: true, null);
+
+            Assert.IsNotNull(result);
+            Assert.IsFalse(result.IsSuccess);
+            StringAssert.Contains(result.Message, "did not respond in time");
+        }
+
+        [TestMethod]
+        public async Task AddAcmeAccount_WaitsLongerThanTheDefault_AndReturnsAFailedResult_WhenTheInstanceDoesNotReply()
+        {
+            // registering with the certificate authority can take far longer than the default wait for an instance
+            TimeSpan? waited = null;
+
+            var stateProvider = new Mock<IInstanceManagementStateProvider>();
+            stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+            stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-1");
+            stateProvider
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
+                .Callback<InstanceCommandRequest, TimeSpan?>((_, timeout) => waited = timeout)
+                .ReturnsAsync((InstanceCommandResult?)null);
+
+            var hubClients = new Mock<IHubClients<IInstanceManagementHub>>();
+            hubClients.Setup(x => x.Client("conn-1")).Returns(Mock.Of<IInstanceManagementHub>());
+
+            var hubContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
+            hubContext.SetupGet(x => x.Clients).Returns(hubClients.Object);
+
+            var managementApi = new ManagementAPI(
+                stateProvider.Object,
+                hubContext.Object,
+                CreateManagerMock().Object,
+                Mock.Of<ILogger<ManagementAPI>>());
+
+            var result = await managementApi.AddAcmeAccount("remote-1", new ContactRegistration { EmailAddress = "admin@example.com" }, null);
+
+            Assert.IsNotNull(result);
+            Assert.IsFalse(result.IsSuccess);
+            StringAssert.Contains(result.Message, "did not respond in time");
+            Assert.IsTrue(waited >= TimeSpan.FromSeconds(60), "the wait should allow for a slow certificate authority");
+        }
+
+        [TestMethod]
+        public async Task ExportAcmeAccount_ReturnsAFailedResult_WhenTheInstanceDoesNotKnowTheCommand()
+        {
+            // an instance from before account export replies to the command with no value
+            var stateProvider = new Mock<IInstanceManagementStateProvider>();
+            stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+
+            var manager = CreateManagerMock();
+            manager.Setup(x => x.PerformHubCommandWithResult(It.Is<InstanceCommandRequest>(c => c.CommandType == ManagementHubCommands.ExportAcmeAccount)))
+                .ReturnsAsync(new InstanceCommandResult { Value = "null" });
+
+            var managementApi = new ManagementAPI(
+                stateProvider.Object,
+                Mock.Of<IHubContext<InstanceManagementHub, IInstanceManagementHub>>(),
+                manager.Object,
+                Mock.Of<ILogger<ManagementAPI>>());
+
+            var result = await managementApi.ExportAcmeAccount("hub-instance", "acct-1", null);
+
+            Assert.IsNotNull(result);
+            Assert.IsFalse(result.IsSuccess);
+            Assert.IsNull(result.Result);
+        }
+
+        [TestMethod]
         public async Task UpdateManagedCertificate_ReportsWhyTheInstanceRefusedTheSave()
         {
             var stateProvider = new Mock<IInstanceManagementStateProvider>();

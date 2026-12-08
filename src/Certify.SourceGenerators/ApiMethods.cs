@@ -914,6 +914,18 @@ namespace Certify.SourceGenerators
                 },
                 new()
                 {
+                    OperationName = "ExportAcmeAccount",
+                    OperationMethod = HttpPost,
+                    Comment = "Export ACME Account with its account key",
+                    UseManagementAPI = true,
+                    PublicAPIController = "CertificateAuthority",
+                    PublicAPIRoute = "{instanceId}/accounts/{storageKey}/export",
+                    ReturnType = "Certify.Models.AcmeAccountExportResult",
+                    Params = new Dictionary<string, string> { { "instanceId", "string" }, { "storageKey", "string" } },
+                    RequiredPermissions = [new(ResourceTypes.AcmeAccount, StandardResourceActions.AcmeAccountExport)]
+                },
+                new()
+                {
                     OperationName = "GetStoredCredentials",
                     OperationMethod = HttpGet,
                     Comment = "Get List of Stored Credentials",

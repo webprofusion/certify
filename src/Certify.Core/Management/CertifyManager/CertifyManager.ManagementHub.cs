@@ -1315,6 +1315,12 @@ namespace Certify.Management
                 var deactivateArg = args.FirstOrDefault(a => a.Key == "deactivate");
                 val = await RemoveAccount(itemArg.Value, bool.Parse(deactivateArg.Value));
             }
+            else if (arg.CommandType == ManagementHubCommands.ExportAcmeAccount)
+            {
+                var args = JsonSerializer.Deserialize<KeyValuePair<string, string>[]>(arg.Value, JsonOptions.DefaultJsonSerializerOptions);
+                var itemArg = args.FirstOrDefault(a => a.Key == "storageKey");
+                val = await ExportAccount(itemArg.Value);
+            }
             else if (arg.CommandType == ManagementHubCommands.GetStoredCredentials)
             {
                 val = await _credentialsManager.GetCredentials();

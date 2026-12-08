@@ -453,22 +453,30 @@ namespace Certify.Management
                     await CheckStoredCredentials();
                 }
 
-                // attempt acme account deactivation
+                // attempt acme account deactivation. The account is already removed here and the outcome is only logged,
+                // so the caller does not wait on a CA which may be slow or unreachable.
                 if (result.IsSuccess && includeAccountDeactivation && acmeProvider != null)
                 {
-                    try
+                    _ = Task.Run(async () =>
                     {
-                        var resultOK = await acmeProvider.DeactivateAccount(_serviceLog);
-
-                        if (!resultOK)
+                        try
                         {
-                            _serviceLog?.Error($"Error deactivating account with CA {storageKey} {certAuthority.Id} ");
+                            var resultOK = await acmeProvider.DeactivateAccount(_serviceLog);
+
+                            if (resultOK)
+                            {
+                                _serviceLog?.Information($"Deactivated account {storageKey} with CA {certAuthority.Id}");
+                            }
+                            else
+                            {
+                                _serviceLog?.Error($"Error deactivating account with CA {storageKey} {certAuthority.Id} ");
+                            }
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        _serviceLog?.Error(ex, $"Error deactivating account {storageKey}: " + ex.Message);
-                    }
+                        catch (Exception ex)
+                        {
+                            _serviceLog?.Error(ex, $"Error deactivating account {storageKey}: " + ex.Message);
+                        }
+                    });
                 }
 
                 return new ActionResult("RemoveAccount", result.IsSuccess);
@@ -477,6 +485,28 @@ namespace Certify.Management
             {
                 return new ActionResult("Account not found.", false);
             }
+        }
+
+        /// <summary>
+        /// Get an ACME account with its account key, to add the same account to another instance. The EAB key is left
+        /// out, as an existing account is added from its account URI and key alone.
+        /// </summary>
+        /// <param name="storageKey"></param>
+        /// <returns></returns>
+        public async Task<AcmeAccountExportResult> ExportAccount(string storageKey)
+        {
+            var account = (await GetAccountRegistrations()).FirstOrDefault(a => a.StorageKey == storageKey);
+
+            if (account == null)
+            {
+                return new AcmeAccountExportResult { IsSuccess = false, Message = "Account not found." };
+            }
+
+            _serviceLog?.Warning($"Exporting account {storageKey}: {account.AccountURI}");
+
+            account.EabKey = null;
+
+            return new AcmeAccountExportResult { IsSuccess = true, Message = "OK", Result = account };
         }
 
         /// <summary>

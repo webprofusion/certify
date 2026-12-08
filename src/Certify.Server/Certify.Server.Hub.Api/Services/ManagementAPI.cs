@@ -911,7 +911,11 @@ namespace Certify.Server.Hub.Api.Services
                         new("registration", JsonSerializer.Serialize(registration))
                     };
 
-            return await PerformInstanceCommandTaskWithResult<ActionResult?>(instanceId, args, ManagementHubCommands.AddAcmeAccount);
+            // registration calls out to the certificate authority, which can take far longer than the default wait. This
+            // stays under the UI's 100 second HTTP timeout so the caller is always told the outcome.
+            var result = await QueryInstance<ActionResult>(instanceId, args, ManagementHubCommands.AddAcmeAccount, TimeSpan.FromSeconds(90));
+
+            return result.Value ?? new ActionResult(result.Message ?? "The instance did not confirm that the account was added.", false);
         }
 
         /// <summary>
@@ -930,7 +934,30 @@ namespace Certify.Server.Hub.Api.Services
                         new("deactivate", deactivate.ToString())
                     };
 
-            return await PerformInstanceCommandTaskWithResult<ActionResult?>(instanceId, args, ManagementHubCommands.RemoveAcmeAccount);
+            var result = await QueryInstance<ActionResult>(instanceId, args, ManagementHubCommands.RemoveAcmeAccount);
+
+            // an instance which does not reply still gets a result, with the reason, rather than an empty response
+            return result.Value ?? new ActionResult(result.Message ?? "The instance did not confirm that the account was removed.", false);
+        }
+
+        /// <summary>
+        /// Fetches an ACME account from the target instance with its account key, to add the same account to another instance.
+        /// </summary>
+        /// <param name="instanceId">The target instance identifier.</param>
+        /// <param name="storageKey">The storage key identifying the ACME account.</param>
+        /// <param name="currentAuthContext">The current authentication context.</param>
+        /// <returns>The account with its account key, or why it was not returned.</returns>
+        public async Task<AcmeAccountExportResult> ExportAcmeAccount(string instanceId, string storageKey, AuthContext? currentAuthContext)
+        {
+            var args = new KeyValuePair<string, string>[] {
+                        new("instanceId", instanceId),
+                        new("storageKey", storageKey)
+                    };
+
+            var result = await QueryInstance<AcmeAccountExportResult>(instanceId, args, ManagementHubCommands.ExportAcmeAccount);
+
+            // an instance which does not know this command replies with no value
+            return result.Value ?? new AcmeAccountExportResult { IsSuccess = false, Message = result.Message ?? "The instance did not return the account. It may need to be updated to support account export." };
         }
 
         /// <summary>

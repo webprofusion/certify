@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
+using Certify.Models.Config;
 using Newtonsoft.Json;
 
 namespace Certify.Models
@@ -57,5 +58,13 @@ namespace Certify.Models
                 .Select(g => g.First())
                 .ToList();
         }
+    }
+
+    /// <summary>
+    /// An ACME account with its account key, to add the same account to another instance
+    /// </summary>
+    public class AcmeAccountExportResult : ActionResult<AccountDetails>
+    {
+
     }
 }

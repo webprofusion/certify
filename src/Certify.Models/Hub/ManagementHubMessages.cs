@@ -41,6 +41,11 @@ namespace Certify.Models.Hub
         public const string GetAcmeAccounts = "GetAcmeAccounts";
         public const string AddAcmeAccount = "AddAcmeAccount";
         public const string RemoveAcmeAccount = "RemoveAcmeAccount";
+
+        /// <summary>
+        /// Get an ACME account with its account key, to add the same account to another instance
+        /// </summary>
+        public const string ExportAcmeAccount = "ExportAcmeAccount";
         public const string GetDnsPersistDirectoryInfo = "GetDnsPersistDirectoryInfo";
 
         public const string GetStoredCredentials = "GetStoredCredentials";
