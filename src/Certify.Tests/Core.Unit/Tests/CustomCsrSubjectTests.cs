@@ -35,7 +35,7 @@ namespace Certify.Core.Tests.Unit
             return request.CreateSigningRequestPem();
         }
 
-        private static async Task<string> GetCertificateRequestPreview(string? customCsr, bool fieldsOnly)
+        private static async Task<string> GetCertificateRequestPreview(string? customCsr, bool fieldsOnly, string? customPrivateKey = null)
         {
             var item = new ManagedCertificate { Id = "preview-test" };
             item.RequestConfig.PrimaryDomain = "new.example.com";
@@ -43,6 +43,7 @@ namespace Certify.Core.Tests.Unit
             item.RequestConfig.Challenges.Add(new CertRequestChallengeConfig { ChallengeType = SupportedChallengeTypes.CHALLENGE_TYPE_HTTP });
             item.RequestConfig.CustomCSR = customCsr;
             item.RequestConfig.CustomCSRFieldsOnly = fieldsOnly;
+            item.RequestConfig.CustomPrivateKey = customPrivateKey;
             item.DomainOptions.Add(new DomainOption { Domain = "new.example.com", IsPrimaryDomain = true, IsSelected = true });
 
             var certifyManager = new Mock<ICertifyManager>();
@@ -100,6 +101,28 @@ namespace Certify.Core.Tests.Unit
 
             Assert.Contains("signing algorithm", preview);
             Assert.DoesNotContain("custom CSR", preview);
+        }
+
+        [TestMethod, Description("The preview notes the custom private key and its detected key type")]
+        public async Task PreviewWithCustomPrivateKeyShowsDetectedKeyType()
+        {
+            var mlDsaPem = KeyFactory.NewKey(KeyAlgorithm.MLDSA65).ToPem();
+            var mlDsaPreview = await GetCertificateRequestPreview(null, fieldsOnly: false, customPrivateKey: mlDsaPem);
+
+            Assert.Contains("currently specified custom Private Key (**ML-DSA-65**)", mlDsaPreview);
+            Assert.DoesNotContain("signing algorithm", mlDsaPreview);
+
+            var rsa3072Pem = KeyFactory.NewKey(KeyAlgorithm.RS256, 3072).ToPem();
+            var rsaPreview = await GetCertificateRequestPreview(null, fieldsOnly: false, customPrivateKey: rsa3072Pem);
+            Assert.Contains("currently specified custom Private Key (**RSA 3072**)", rsaPreview);
+
+            var ec384Pem = KeyFactory.NewKey(KeyAlgorithm.ES384).ToPem();
+            var ecPreview = await GetCertificateRequestPreview(null, fieldsOnly: false, customPrivateKey: ec384Pem);
+            Assert.Contains("currently specified custom Private Key (**ECDSA P-384**)", ecPreview);
+
+            var unknownPreview = await GetCertificateRequestPreview(null, fieldsOnly: false, customPrivateKey: "not-a-valid-pem");
+            Assert.Contains("using the currently specified custom Private Key.", unknownPreview);
+            Assert.DoesNotContain("signing algorithm", unknownPreview);
         }
 
         [TestMethod, Description("Subject fields exclude the CN and keep values which need escaping")]

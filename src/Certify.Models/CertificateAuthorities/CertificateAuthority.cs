@@ -91,6 +91,37 @@ namespace Certify.Models
         public const string ECDSA521 = "ECDSA521";
 
         /// <summary>
+        /// ML-DSA-44 (FIPS 204)
+        /// </summary>
+        public const string MLDSA44 = "MLDSA44";
+
+        /// <summary>
+        /// ML-DSA-65 (FIPS 204)
+        /// </summary>
+        public const string MLDSA65 = "MLDSA65";
+
+        /// <summary>
+        /// ML-DSA-87 (FIPS 204)
+        /// </summary>
+        public const string MLDSA87 = "MLDSA87";
+
+        /// <summary>
+        /// Returns true if the given key type is a post-quantum algorithm (such as ML-DSA).
+        /// </summary>
+        public static bool IsPostQuantum(string? keyType)
+        {
+            switch (keyType)
+            {
+                case MLDSA44:
+                case MLDSA65:
+                case MLDSA87:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
         /// Default key type for new certificates when no explicit key type is configured.
         /// </summary>
         public const string DefaultKeyType = RSA256_3072;
@@ -194,6 +225,12 @@ namespace Certify.Models
                     return "ECDSA P-384";
                 case ECDSA521:
                     return "ECDSA P-521";
+                case MLDSA44:
+                    return "ML-DSA-44";
+                case MLDSA65:
+                    return "ML-DSA-65";
+                case MLDSA87:
+                    return "ML-DSA-87";
                 default:
                     return keyType.StartsWith(RSA256 + "_") ? "RSA " + keyType.Substring(RSA256.Length + 1) : keyType;
             }

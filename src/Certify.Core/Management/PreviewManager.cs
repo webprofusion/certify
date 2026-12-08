@@ -266,6 +266,18 @@ namespace Certify.Management
                 {
                     certRequest.AppendLine("Your custom Certificate Signing Request (CSR) will be submitted to the Certificate Authority as-is, so the identifiers and key in the custom CSR decide what is requested.");
                 }
+                else if (!string.IsNullOrEmpty(item.RequestConfig.CustomPrivateKey))
+                {
+                    var customKeyType = Certify.Shared.Core.Utils.PKI.CSRUtils.GetPrivateKeyType(item.RequestConfig.CustomPrivateKey);
+                    if (!string.IsNullOrEmpty(customKeyType))
+                    {
+                        certRequest.AppendLine($"A Certificate Signing Request (CSR) will be submitted to the Certificate Authority, using the currently specified custom Private Key (**{StandardKeyTypes.GetDisplayName(customKeyType)}**).");
+                    }
+                    else
+                    {
+                        certRequest.AppendLine("A Certificate Signing Request (CSR) will be submitted to the Certificate Authority, using the currently specified custom Private Key.");
+                    }
+                }
                 else
                 {
                     certRequest.AppendLine($"A Certificate Signing Request (CSR) will be submitted to the Certificate Authority, using the **{preferredKeyType}** signing algorithm.");

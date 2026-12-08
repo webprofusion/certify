@@ -55,7 +55,27 @@ namespace Certify.Core.Tests.Unit
             Assert.AreEqual("RSA 4096", StandardKeyTypes.GetDisplayName(StandardKeyTypes.RSA256_4096));
             Assert.AreEqual("RSA 8192", StandardKeyTypes.GetDisplayName("RS256_8192"));
             Assert.AreEqual("ECDSA P-384", StandardKeyTypes.GetDisplayName(StandardKeyTypes.ECDSA384));
+            Assert.AreEqual("ML-DSA-44", StandardKeyTypes.GetDisplayName(StandardKeyTypes.MLDSA44));
+            Assert.AreEqual("ML-DSA-65", StandardKeyTypes.GetDisplayName(StandardKeyTypes.MLDSA65));
+            Assert.AreEqual("ML-DSA-87", StandardKeyTypes.GetDisplayName(StandardKeyTypes.MLDSA87));
             Assert.AreEqual("Unknown", StandardKeyTypes.GetDisplayName(null));
+            Assert.IsTrue(StandardKeyTypes.IsPostQuantum(StandardKeyTypes.MLDSA44));
+            Assert.IsTrue(StandardKeyTypes.IsPostQuantum(StandardKeyTypes.MLDSA65));
+            Assert.IsTrue(StandardKeyTypes.IsPostQuantum(StandardKeyTypes.MLDSA87));
+            Assert.IsFalse(StandardKeyTypes.IsPostQuantum(StandardKeyTypes.RSA256_3072));
+        }
+
+        [TestMethod]
+        public void CanParseAndRoundTripCustomMlDsaPrivateKey()
+        {
+            var mlDsaKey = Certify.ACME.Anvil.KeyFactory.NewKey(Certify.ACME.Anvil.KeyAlgorithm.MLDSA65);
+            var pem = mlDsaKey.ToPem();
+
+            Assert.IsTrue(Certify.Shared.Core.Utils.PKI.CSRUtils.CanParsePrivateKey(pem));
+
+            var restored = Certify.ACME.Anvil.KeyFactory.FromPem(pem);
+            Assert.AreEqual(Certify.ACME.Anvil.KeyAlgorithm.MLDSA65, restored.Algorithm);
+            CollectionAssert.AreEqual(mlDsaKey.ToDer(), restored.ToDer());
         }
 
         [TestMethod]

@@ -32,7 +32,10 @@ namespace Certify.UI.Controls.Settings
                 new KeyValuePair<string,string>("ECDSA521", "ECDSA P-521" ),
                 new KeyValuePair<string,string>("RS256", "RSA 2048" ),
                 new KeyValuePair<string,string>("RS256_3072", "RSA 3072 (recommended)" ),
-                new KeyValuePair<string,string>("RS256_4096", "RSA 4096" )
+                new KeyValuePair<string,string>("RS256_4096", "RSA 4096" ),
+                new KeyValuePair<string,string>(StandardKeyTypes.MLDSA44, "ML-DSA-44" ),
+                new KeyValuePair<string,string>(StandardKeyTypes.MLDSA65, "ML-DSA-65" ),
+                new KeyValuePair<string,string>(StandardKeyTypes.MLDSA87, "ML-DSA-87" )
             };
 
             public KeyValuePair<string, string>[] CsrCommonNameModeList = new KeyValuePair<string, string>[] {

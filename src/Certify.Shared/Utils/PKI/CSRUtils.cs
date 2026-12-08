@@ -218,5 +218,78 @@ namespace Certify.Shared.Core.Utils.PKI
                 return false;
             }
         }
+
+        /// <summary>
+        /// Returns the <see cref="Certify.Models.StandardKeyTypes"/> identifier for a PEM-encoded private key,
+        /// or null if the key cannot be parsed or its type is not recognized.
+        /// </summary>
+        public static string GetPrivateKeyType(string keyContent)
+        {
+            if (string.IsNullOrWhiteSpace(keyContent))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var keyReader = new StringReader(keyContent);
+                using var pemReader = new Org.BouncyCastle.OpenSsl.PemReader(keyReader);
+
+                var readObject = pemReader.ReadObject();
+                AsymmetricKeyParameter privateKey = null;
+
+                if (readObject is AsymmetricCipherKeyPair keyPair)
+                {
+                    privateKey = keyPair.Private;
+                }
+                else if (readObject is AsymmetricKeyParameter keyParameter && keyParameter.IsPrivate)
+                {
+                    privateKey = keyParameter;
+                }
+
+                if (privateKey is Org.BouncyCastle.Crypto.Parameters.RsaKeyParameters rsa)
+                {
+                    var size = rsa.Modulus.BitLength;
+                    return size == 2048 ? Certify.Models.StandardKeyTypes.RSA256 : $"{Certify.Models.StandardKeyTypes.RSA256}_{size}";
+                }
+
+                if (privateKey is Org.BouncyCastle.Crypto.Parameters.ECPrivateKeyParameters ec)
+                {
+                    switch (ec.Parameters.Curve.FieldSize)
+                    {
+                        case 256:
+                            return Certify.Models.StandardKeyTypes.ECDSA256;
+                        case 384:
+                            return Certify.Models.StandardKeyTypes.ECDSA384;
+                        case 521:
+                            return Certify.Models.StandardKeyTypes.ECDSA521;
+                    }
+                }
+
+                if (privateKey is Org.BouncyCastle.Crypto.Parameters.MLDsaPrivateKeyParameters mlDsa)
+                {
+                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_44)
+                    {
+                        return Certify.Models.StandardKeyTypes.MLDSA44;
+                    }
+
+                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65)
+                    {
+                        return Certify.Models.StandardKeyTypes.MLDSA65;
+                    }
+
+                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_87)
+                    {
+                        return Certify.Models.StandardKeyTypes.MLDSA87;
+                    }
+                }
+            }
+            catch
+            {
+                // unparseable or unrecognized key
+            }
+
+            return null;
+        }
     }
 }

@@ -313,7 +313,15 @@ namespace Certify.Shared.Core.Utils.PKI
             {
                 if (string.IsNullOrEmpty(exportPwd))
                 {
-                    new PemWriter(writer).WriteObject(key);
+                    if (key is Org.BouncyCastle.Crypto.Parameters.MLDsaPrivateKeyParameters)
+                    {
+                        var pkcs8 = PrivateKeyInfoFactory.CreatePrivateKeyInfo(key).GetDerEncoded();
+                        new PemWriter(writer).WriteObject(new Org.BouncyCastle.Utilities.IO.Pem.PemObject("PRIVATE KEY", pkcs8));
+                    }
+                    else
+                    {
+                        new PemWriter(writer).WriteObject(key);
+                    }
                 }
                 else
                 {
@@ -410,6 +418,22 @@ namespace Certify.Shared.Core.Utils.PKI
                             return Certify.Models.StandardKeyTypes.ECDSA384;
                         case 521:
                             return Certify.Models.StandardKeyTypes.ECDSA521;
+                    }
+                }
+
+                if (key is Org.BouncyCastle.Crypto.Parameters.MLDsaPublicKeyParameters mlDsa)
+                {
+                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_44)
+                    {
+                        return Certify.Models.StandardKeyTypes.MLDSA44;
+                    }
+                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65)
+                    {
+                        return Certify.Models.StandardKeyTypes.MLDSA65;
+                    }
+                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_87)
+                    {
+                        return Certify.Models.StandardKeyTypes.MLDSA87;
                     }
                 }
             }
@@ -517,6 +541,12 @@ namespace Certify.Shared.Core.Utils.PKI
                             attributes["keyType"] = "DSA";
                             attributes["parameters"] = dsaKey.Parameters.ToString();
                         }
+                    }
+                    else if (obj is Org.BouncyCastle.Crypto.Parameters.MLDsaPrivateKeyParameters mlDsaKey)
+                    {
+                        attributes["type"] = "key";
+                        attributes["keyType"] = "ML-DSA";
+                        attributes["parameters"] = mlDsaKey.Parameters.Name;
                     }
                     else
                     {

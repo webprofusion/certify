@@ -216,6 +216,27 @@
                                             Content="ECDSA P-521 and SHA-512"
                                             GroupName="CSRAlg"
                                             IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=ECDSA521}" />
+                                        <RadioButton
+                                            x:Name="CSROption_MLDSA44"
+                                            Margin="8,0,0,4"
+                                            Checked="CSRKeyAlg_Changed"
+                                            Content="ML-DSA-44"
+                                            GroupName="CSRAlg"
+                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=MLDSA44}" />
+                                        <RadioButton
+                                            x:Name="CSROption_MLDSA65"
+                                            Margin="8,0,0,4"
+                                            Checked="CSRKeyAlg_Changed"
+                                            Content="ML-DSA-65"
+                                            GroupName="CSRAlg"
+                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=MLDSA65}" />
+                                        <RadioButton
+                                            x:Name="CSROption_MLDSA87"
+                                            Margin="8,0,0,4"
+                                            Checked="CSRKeyAlg_Changed"
+                                            Content="ML-DSA-87"
+                                            GroupName="CSRAlg"
+                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=MLDSA87}" />
                                         <TextBlock
                                             x:Name="KeyTypeRecommendation"
                                             Margin="8,8,0,4"

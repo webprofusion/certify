@@ -1720,6 +1720,18 @@ namespace Certify.Providers.ACME.Anvil
                 {
                     keyAlg = KeyAlgorithm.ES512;
                 }
+                else if (preferredKeyType == StandardKeyTypes.MLDSA44)
+                {
+                    keyAlg = KeyAlgorithm.MLDSA44;
+                }
+                else if (preferredKeyType == StandardKeyTypes.MLDSA65)
+                {
+                    keyAlg = KeyAlgorithm.MLDSA65;
+                }
+                else if (preferredKeyType == StandardKeyTypes.MLDSA87)
+                {
+                    keyAlg = KeyAlgorithm.MLDSA87;
+                }
             }
 
             IKey csrKey = null;
