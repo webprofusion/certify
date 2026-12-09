@@ -16,30 +16,41 @@ namespace Certify.Service
         public async Task ReportRequestProgress(RequestProgressState state)
         {
             Debug.WriteLine($"Sending progress update message to UI: {state.Message}");
-            await _hubContext.Clients.All.SendAsync(StatusHubMessages.SendProgressStateMsg, state);
-
+            await SendSafeAsync(() => _hubContext.Clients.All.SendAsync(StatusHubMessages.SendProgressStateMsg, state));
         }
 
         public async Task ReportManagedCertificateUpdated(ManagedCertificate item)
         {
             Debug.WriteLine($"Sending updated managed cert message to UI: {item.Name}");
-            await _hubContext.Clients.All.SendAsync(StatusHubMessages.SendManagedCertificateUpdateMsg, item);
+            await SendSafeAsync(() => _hubContext.Clients.All.SendAsync(StatusHubMessages.SendManagedCertificateUpdateMsg, item));
         }
 
         public async Task ReportManagedCertificateDeleted(ManagedCertificate item)
         {
             Debug.WriteLine($"Sending deleted managed cert message to UI: {item.Name}");
-            await _hubContext.Clients.All.SendAsync(StatusHubMessages.SendManagedCertificateDeleteMsg, item.Id);
+            await SendSafeAsync(() => _hubContext.Clients.All.SendAsync(StatusHubMessages.SendManagedCertificateDeleteMsg, item.Id));
         }
 
         public async Task ReportDiagnosticActionRequired(Certify.Models.Reporting.DiagnosticActionRequired diagnostic)
         {
             Debug.WriteLine($"Sending diagnostic action required message to UI: {diagnostic.Title}");
 
-            await _hubContext.Clients.All.SendAsync(
+            await SendSafeAsync(() => _hubContext.Clients.All.SendAsync(
                 StatusHubMessages.SendMsg,
                 StatusHubMessages.NotificationActionRequired,
-                System.Text.Json.JsonSerializer.Serialize(diagnostic));
+                System.Text.Json.JsonSerializer.Serialize(diagnostic)));
+        }
+
+        private static async Task SendSafeAsync(Func<Task> send)
+        {
+            try
+            {
+                await send();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"StatusHubReporting send failed: {ex.Message}");
+            }
         }
     }
 

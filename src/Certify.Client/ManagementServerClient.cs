@@ -11,8 +11,10 @@ namespace Certify.Client
     /// <summary>
     /// Implements hub communication with a central management server
     /// </summary>
-    public class ManagementServerClient : IManagementServerClient
+    public class ManagementServerClient : IManagementServerClient, IAsyncDisposable, IDisposable
     {
+        private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(30);
+
         public event Action OnConnectionReconnecting;
 
         public event Action OnConnectionReconnected;
@@ -27,28 +29,34 @@ namespace Certify.Client
         private readonly SemaphoreSlim _connectionSync = new SemaphoreSlim(1, 1);
 
         private readonly string _hubUri;
+        private readonly Action<string> _logCallback;
 
         private ManagedInstanceInfo _instanceInfo;
+        private int _disposed;
 
-        public ManagementServerClient(string hubUri, ManagedInstanceInfo instanceInfo)
+        public ManagementServerClient(string hubUri, ManagedInstanceInfo instanceInfo, Action<string> logCallback = null)
         {
             _hubUri = $"{hubUri}";
             _instanceInfo = instanceInfo;
+            _logCallback = logCallback;
         }
 
         private void Log(string msg)
         {
-            System.Diagnostics.Debug.WriteLine($"[{DateTimeOffset.UtcNow.ToString("HH:mm:ss")} INF] {msg}");
+            System.Diagnostics.Debug.WriteLine($"[{DateTimeOffset.UtcNow:HH:mm:ss} INF] {msg}");
+            try
+            {
+                _logCallback?.Invoke(msg);
+            }
+            catch
+            {
+                // never let logging break connection management
+            }
         }
 
         public bool IsConnected()
         {
-            if (_connection == null || _connection?.State == HubConnectionState.Disconnected)
-            {
-                return false;
-            }
-
-            return true;
+            return _connection?.State == HubConnectionState.Connected;
         }
 
         public async Task ConnectAsync(Func<CancellationToken, Task<string>> hubConnectionTokenFactory)
@@ -58,7 +66,17 @@ namespace Certify.Client
                 throw new ArgumentNullException(nameof(hubConnectionTokenFactory));
             }
 
-            await _connectionSync.WaitAsync();
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            using var connectTimeoutCts = new CancellationTokenSource(OperationTimeout);
+
+            if (!await _connectionSync.WaitAsync(OperationTimeout, connectTimeoutCts.Token))
+            {
+                throw new TimeoutException($"Timed out waiting to acquire management hub connection lock for {_hubUri}.");
+            }
 
             try
             {
@@ -116,38 +134,39 @@ namespace Certify.Client
                     return Task.CompletedTask;
                 });
 
-                // Wire up connection lifecycle events
+                // Wire up connection lifecycle events with error isolation so subscriber errors never break reconnects or queue flushes
                 connection.Reconnecting += (error) =>
                 {
                     Log($"[ManagementServerClient] Reconnecting to hub. Error: {error?.Message}");
-                    OnConnectionReconnecting?.Invoke();
+                    InvokeEventSafe(OnConnectionReconnecting, nameof(OnConnectionReconnecting));
                     return Task.CompletedTask;
                 };
 
                 connection.Reconnected += (connectionId) =>
                 {
                     Log($"[ManagementServerClient] Reconnected to hub. ConnectionId: {connectionId}");
-                    OnConnectionReconnected?.Invoke();
-                    FlushQueuedNotifications();
+                    InvokeEventSafe(OnConnectionReconnected, nameof(OnConnectionReconnected));
+                    _ = FlushQueuedNotificationsAsync();
                     return Task.CompletedTask;
                 };
 
-                connection.Closed += async (error) =>
+                connection.Closed += (error) =>
                 {
                     Log($"[ManagementServerClient] Connection closed. Error: {error?.Message}");
 
                     // rely on delegate to organize reconnect
-                    OnConnectionClosed?.Invoke();
+                    InvokeEventSafe(OnConnectionClosed, nameof(OnConnectionClosed));
+                    return Task.CompletedTask;
                 };
 
                 try
                 {
-                    await connection.StartAsync();
+                    await connection.StartAsync(connectTimeoutCts.Token);
                 }
                 catch
                 {
                     // the handshake can fail (e.g. an unauthorized token is rejected with a 401), don't leak the unusable connection
-                    await connection.DisposeAsync();
+                    try { await connection.DisposeAsync(); } catch { }
                     throw;
                 }
 
@@ -159,12 +178,39 @@ namespace Certify.Client
             }
 
             // anything held while disconnected goes now the connection is up
-            FlushQueuedNotifications();
+            await FlushQueuedNotificationsAsync();
+        }
+
+        private void InvokeEventSafe(Action handler, string eventName)
+        {
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Log($"[ManagementServerClient] Unhandled exception in {eventName} handler: {ex.Message}");
+            }
         }
 
         public async Task Disconnect()
         {
-            await _connectionSync.WaitAsync();
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            if (!await _connectionSync.WaitAsync(OperationTimeout))
+            {
+                Log("[ManagementServerClient] Timed out waiting to acquire lock during Disconnect; forcing connection teardown.");
+                await DisposeCurrentConnection();
+                return;
+            }
 
             try
             {
@@ -177,23 +223,21 @@ namespace Certify.Client
         }
 
         /// <summary>
-        /// Stop and dispose the current connection, if any. Caller must hold <see cref="_connectionSync"/>.
+        /// Stop and dispose the current connection, if any.
         /// </summary>
         private async Task DisposeCurrentConnection()
         {
-            var connection = _connection;
+            var connection = Interlocked.Exchange(ref _connection, null);
 
             if (connection == null)
             {
                 return;
             }
 
-            // clear the field first so in-flight command handlers see there is no usable connection rather than a disposed one
-            _connection = null;
-
             try
             {
-                await connection.StopAsync();
+                using var stopTimeoutCts = new CancellationTokenSource(OperationTimeout);
+                await connection.StopAsync(stopTimeoutCts.Token);
             }
             catch (Exception ex)
             {
@@ -201,8 +245,45 @@ namespace Certify.Client
             }
             finally
             {
-                await connection.DisposeAsync();
+                try
+                {
+                    await connection.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    Log($"[ManagementServerClient] Error disposing hub connection: {ex.Message}");
+                }
             }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            await DisposeCurrentConnection();
+            _connectionSync.Dispose();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                DisposeCurrentConnection().Wait(TimeSpan.FromSeconds(5));
+            }
+            catch
+            {
+                // best effort
+            }
+
+            _connectionSync.Dispose();
         }
 
         private async Task PerformRequestedCommand(InstanceCommandRequest cmd)
@@ -248,7 +329,8 @@ namespace Certify.Client
                     return;
                 }
 
-                await connection.SendAsync(ManagementHubMessages.ReceiveCommandResult, result);
+                using var sendTimeoutCts = new CancellationTokenSource(OperationTimeout);
+                await connection.SendAsync(ManagementHubMessages.ReceiveCommandResult, result, sendTimeoutCts.Token);
 
                 // the instance has forgotten its hub credentials, the connection is closed once the hub has its reply
                 if (cmd.CommandType == ManagementHubCommands.LeaveManagementHub)
@@ -269,33 +351,24 @@ namespace Certify.Client
         /// <param name="isCommandResponse">If false, message is not being sent in response to an existing query </param>
         public void SendInstanceInfo(Guid commandId, bool isCommandResponse = true)
         {
-            try
+            var connection = _connection;
+
+            if (connection?.State != HubConnectionState.Connected)
             {
-                var connection = _connection;
-
-                if (connection?.State != HubConnectionState.Connected)
-                {
-                    Log($"[ManagementServerClient] Cannot send instance info - not connected (State: {connection?.State})");
-                    return;
-                }
-
-                // send this clients instance ID back to the hub to identify it in the connection: should send a shared secret before this to confirm this client knows and is not impersonating another instance
-                var result = new InstanceCommandResult
-                {
-                    CommandId = commandId,
-                    CommandType = ManagementHubCommands.GetInstanceInfo,
-                    Value = System.Text.Json.JsonSerializer.Serialize(_instanceInfo),
-                    IsCommandResponse = isCommandResponse
-                };
-
-                result.ObjectValue = _instanceInfo;
-                _ = connection.SendAsync(ManagementHubMessages.ReceiveCommandResult, result);
+                Log($"[ManagementServerClient] Cannot send instance info - not connected (State: {connection?.State})");
+                return;
             }
-            catch (Exception ex)
+
+            var result = new InstanceCommandResult
             {
-                Log($"[ManagementServerClient] Error sending instance info: {ex.Message}");
-                throw;
-            }
+                CommandId = commandId,
+                CommandType = ManagementHubCommands.GetInstanceInfo,
+                Value = System.Text.Json.JsonSerializer.Serialize(_instanceInfo),
+                IsCommandResponse = isCommandResponse,
+                ObjectValue = _instanceInfo
+            };
+
+            _ = SendResultSafeAsync(connection, result, "instance info");
         }
 
         /// <summary>
@@ -303,33 +376,41 @@ namespace Certify.Client
         /// </summary>
         public void SendNotificationToManagementHub(string msgCommandType, object updateMsg)
         {
+            var connection = _connection;
+
+            if (connection?.State != HubConnectionState.Connected)
+            {
+                Log($"[ManagementServerClient] Cannot send notification - not connected (State: {connection?.State})");
+                return;
+            }
+
+            var result = CreateNotificationResult(msgCommandType, updateMsg);
+            _ = SendResultSafeAsync(connection, result, $"notification ({msgCommandType})");
+        }
+
+        private InstanceCommandResult CreateNotificationResult(string msgCommandType, object updateMsg)
+        {
+            return new InstanceCommandResult
+            {
+                CommandId = Guid.NewGuid(),
+                InstanceId = _instanceInfo.InstanceId,
+                CommandType = msgCommandType,
+                Value = System.Text.Json.JsonSerializer.Serialize(updateMsg),
+                ObjectValue = updateMsg,
+                IsCommandResponse = false
+            };
+        }
+
+        private async Task SendResultSafeAsync(HubConnection connection, InstanceCommandResult result, string description)
+        {
             try
             {
-                var connection = _connection;
-
-                if (connection?.State != HubConnectionState.Connected)
-                {
-                    Log($"[ManagementServerClient] Cannot send notification - not connected (State: {connection?.State})");
-                    return;
-                }
-
-                var result = new InstanceCommandResult
-                {
-                    CommandId = Guid.NewGuid(),
-                    InstanceId = _instanceInfo.InstanceId,
-                    CommandType = msgCommandType,
-                    Value = System.Text.Json.JsonSerializer.Serialize(updateMsg),
-                    ObjectValue = updateMsg,
-                    IsCommandResponse = false
-                };
-
-                result.ObjectValue = updateMsg;
-                _ = connection.SendAsync(ManagementHubMessages.ReceiveCommandResult, result);
+                using var sendTimeoutCts = new CancellationTokenSource(OperationTimeout);
+                await connection.SendAsync(ManagementHubMessages.ReceiveCommandResult, result, sendTimeoutCts.Token);
             }
             catch (Exception ex)
             {
-                Log($"[ManagementServerClient] Error sending notification ({msgCommandType}): {ex.Message}");
-                throw;
+                Log($"[ManagementServerClient] Error sending {description}: {ex.Message}");
             }
         }
 
@@ -355,7 +436,10 @@ namespace Certify.Client
                 _queuedNotifications.TryDequeue(out _);
             }
 
-            FlushQueuedNotifications();
+            if (_connection?.State == HubConnectionState.Connected)
+            {
+                _ = FlushQueuedNotificationsAsync();
+            }
         }
 
         /// <summary>
@@ -363,7 +447,7 @@ namespace Certify.Client
         /// </summary>
         public int QueuedNotificationCount => _queuedNotifications.Count;
 
-        private void FlushQueuedNotifications()
+        private async Task FlushQueuedNotificationsAsync()
         {
             // one flush at a time, so notifications are sent in the order they were queued
             if (Interlocked.CompareExchange(ref _isFlushingQueue, 1, 0) != 0)
@@ -373,11 +457,19 @@ namespace Certify.Client
 
             try
             {
-                while (_connection?.State == HubConnectionState.Connected && _queuedNotifications.TryPeek(out var next))
+                while (_queuedNotifications.TryPeek(out var next))
                 {
+                    var connection = _connection;
+                    if (connection?.State != HubConnectionState.Connected)
+                    {
+                        return;
+                    }
+
                     try
                     {
-                        SendNotificationToManagementHub(next.CommandType, next.Message);
+                        var result = CreateNotificationResult(next.CommandType, next.Message);
+                        using var sendTimeoutCts = new CancellationTokenSource(OperationTimeout);
+                        await connection.SendAsync(ManagementHubMessages.ReceiveCommandResult, result, sendTimeoutCts.Token);
                     }
                     catch (Exception ex)
                     {

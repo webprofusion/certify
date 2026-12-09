@@ -4,16 +4,15 @@ using Microsoft.AspNetCore.SignalR;
 namespace Certify.Server.Hub.Api.Services
 {
     /// <summary>
-    /// Simple worker to monitor for connected instances and manage instance state
+    /// Background worker to monitor connected instances, evict stale state, and run periodic activity maintenance.
     /// </summary>
-    public class ManagementWorker : IHostedService, IDisposable
+    public class ManagementWorker : BackgroundService
     {
         private readonly ILogger<ManagementWorker> _logger;
-        private Timer? _timer = null;
-        IHubContext<InstanceManagementHub> _hubContext;
-        IInstanceManagementStateProvider _stateProvider;
+        private readonly IHubContext<InstanceManagementHub> _hubContext;
+        private readonly IInstanceManagementStateProvider _stateProvider;
 
-        private ManagementAPI _mgmtAPI;
+        private readonly ManagementAPI _mgmtAPI;
         private readonly Activity.ActivityRecorder? _activityRecorder;
         private readonly Activity.HubActivityService? _activityService;
 
@@ -24,9 +23,9 @@ namespace Certify.Server.Hub.Api.Services
         /// </summary>
         private static readonly TimeSpan ManagedItemsMinRefreshInterval = TimeSpan.FromMinutes(2);
 
-        private int _updateFrequency = 30;
-        private string _serviceName = "[Management Worker]";
-        private bool _isBatchRunning = false;
+        private static readonly TimeSpan UpdateFrequency = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan PendingCommandMaxAge = TimeSpan.FromMinutes(15);
+        private const string ServiceName = "[Management Worker]";
 
         private static readonly TimeSpan SnapshotInterval = TimeSpan.FromMinutes(10);
         private static readonly TimeSpan PurgeInterval = TimeSpan.FromHours(6);
@@ -97,118 +96,146 @@ namespace Certify.Server.Hub.Api.Services
                 return;
             }
 
-            try
+            if (now - _lastSnapshot > SnapshotInterval)
             {
-                if (now - _lastSnapshot > SnapshotInterval)
-                {
-                    _lastSnapshot = now;
-                    await _activityService.RecordStatusSnapshotsAsync();
-                }
-
-                if (now - _lastPurge > PurgeInterval)
-                {
-                    _lastPurge = now;
-                    await _activityService.PurgeExpiredHistoryAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "{svc} activity history maintenance failed", _serviceName);
-            }
-        }
-
-        /// <summary>
-        /// Start the management worker
-        /// </summary>
-        /// <param name="stoppingToken"></param>
-        /// <returns></returns>
-        public Task StartAsync(CancellationToken stoppingToken)
-        {
-            _logger.LogInformation("{svc} running.", _serviceName);
-            _timer = new Timer(DoWork, null, TimeSpan.Zero, TimeSpan.FromSeconds(_updateFrequency));
-
-            return Task.CompletedTask;
-        }
-
-        /// <summary>
-        /// Perform simple monitoring of connected instances
-        /// </summary>
-        /// <param name="state"></param>
-        private void DoWork(object? state)
-        {
-            if (!_isBatchRunning)
-            {
-                _isBatchRunning = true;
-
                 try
                 {
-                    var instances = _stateProvider.GetConnectedInstances();
-                    _logger.LogDebug("{svc} connected instances: {count}", _serviceName, instances.Count());
-
-                    var staleCutoff = DateTimeOffset.UtcNow.AddMinutes(-StaleInstanceCacheExpiryMinutes);
-                    var staleInstances = _stateProvider.GetInstancesNotSeenSince(staleCutoff).ToList();
-
-                    foreach (var staleInstance in staleInstances)
-                    {
-                        _stateProvider.RemoveManagedInstanceRuntimeState(staleInstance.InstanceId);
-                    }
-
-                    if (staleInstances.Count > 0)
-                    {
-                        _logger.LogInformation(
-                            "{svc} evicted cached managed items for {count} instance(s) not seen since {cutoff}.",
-                            _serviceName,
-                            staleInstances.Count,
-                            staleCutoff);
-                    }
-
-                    var staleInstanceIds = staleInstances
-                        .Select(i => i.InstanceId)
-                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                    List<string> instancesToRefresh = [];
-
-                    foreach (var instance in instances)
-                    {
-                        if (string.IsNullOrWhiteSpace(instance.InstanceId) || staleInstanceIds.Contains(instance.InstanceId))
-                        {
-                            continue;
-                        }
-
-                        // Refresh status summary for each instance. A summary showing the instance's items have changed
-                        // since the previous one marks its cached items as due a full refresh.
-                        _ = _mgmtAPI.RefreshManagedCertificateSummary(instance.InstanceId, null);
-
-                        if (_stateProvider.TakeItemRefreshIfDue(instance.InstanceId, ManagedItemsMinRefreshInterval))
-                        {
-                            instancesToRefresh.Add(instance.InstanceId);
-                        }
-                    }
-
-                    foreach (var instanceId in instancesToRefresh)
-                    {
-                        _logger.LogInformation("{svc} Instance {instanceId} has updated items, scheduling full refresh of managed items", _serviceName, instanceId);
-
-                        _ = RefreshInstanceManagedItems(instanceId);
-                    }
-
-                    var now = DateTimeOffset.UtcNow;
-
-                    CheckInstanceResponsiveness(instances, now).GetAwaiter().GetResult();
-                    PerformActivityMaintenance(now).GetAwaiter().GetResult();
+                    await _activityService.RecordStatusSnapshotsAsync();
+                    _lastSnapshot = now;
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "{svc} background worker error", _serviceName);
-                }
-                finally
-                {
-                    _isBatchRunning = false;
+                    _logger.LogError(ex, "{svc} activity status snapshot failed", ServiceName);
                 }
             }
-            else
+
+            if (now - _lastPurge > PurgeInterval)
             {
-                _logger.LogInformation("{svc} background worker is still running a previous batch", _serviceName);
+                try
+                {
+                    await _activityService.PurgeExpiredHistoryAsync();
+                    _lastPurge = now;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "{svc} activity history purge failed", ServiceName);
+                }
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            _logger.LogInformation("{svc} running.", ServiceName);
+
+            using var timer = new PeriodicTimer(UpdateFrequency);
+
+            try
+            {
+                // Run once immediately at startup, matching the previous Timer(dueTime: Zero) behavior.
+                await RunBatchAsync(stoppingToken);
+
+                while (await timer.WaitForNextTickAsync(stoppingToken))
+                {
+                    await RunBatchAsync(stoppingToken);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // expected on shutdown
+            }
+
+            _logger.LogInformation("{svc} is stopping.", ServiceName);
+        }
+
+        /// <summary>
+        /// Perform one monitoring pass across connected instances and maintenance tasks.
+        /// </summary>
+        internal async Task RunBatchAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                _stateProvider.SweepExpiredPendingCommands(PendingCommandMaxAge);
+
+                var instances = _stateProvider.GetConnectedInstances();
+                _logger.LogDebug("{svc} connected instances: {count}", ServiceName, instances.Count);
+
+                var staleCutoff = DateTimeOffset.UtcNow.AddMinutes(-StaleInstanceCacheExpiryMinutes);
+                var staleInstances = _stateProvider.GetInstancesNotSeenSince(staleCutoff).ToList();
+
+                foreach (var staleInstance in staleInstances)
+                {
+                    _stateProvider.RemoveManagedInstanceRuntimeState(staleInstance.InstanceId);
+                }
+
+                if (staleInstances.Count > 0)
+                {
+                    _logger.LogInformation(
+                        "{svc} evicted cached managed items for {count} instance(s) not seen since {cutoff}.",
+                        ServiceName,
+                        staleInstances.Count,
+                        staleCutoff);
+                }
+
+                var staleInstanceIds = staleInstances
+                    .Select(i => i.InstanceId)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                List<string> instancesToRefresh = [];
+
+                foreach (var instance in instances)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(instance.InstanceId) || staleInstanceIds.Contains(instance.InstanceId))
+                    {
+                        continue;
+                    }
+
+                    // Refresh status summary for each instance. A summary showing the instance's items have changed
+                    // since the previous one marks its cached items as due a full refresh.
+                    _ = RefreshManagedCertificateSummarySafe(instance.InstanceId);
+
+                    if (_stateProvider.TakeItemRefreshIfDue(instance.InstanceId, ManagedItemsMinRefreshInterval))
+                    {
+                        instancesToRefresh.Add(instance.InstanceId);
+                    }
+                }
+
+                foreach (var instanceId in instancesToRefresh)
+                {
+                    _logger.LogInformation("{svc} Instance {instanceId} has updated items, scheduling full refresh of managed items", ServiceName, instanceId);
+
+                    _ = RefreshInstanceManagedItems(instanceId);
+                }
+
+                var now = DateTimeOffset.UtcNow;
+
+                await CheckInstanceResponsiveness(instances, now);
+                await PerformActivityMaintenance(now);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // expected on shutdown
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "{svc} background worker error", ServiceName);
+            }
+        }
+
+        private async Task RefreshManagedCertificateSummarySafe(string instanceId)
+        {
+            try
+            {
+                await _mgmtAPI.RefreshManagedCertificateSummary(instanceId, null);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "{svc} Instance {instanceId} status summary refresh failed.", ServiceName, instanceId);
             }
         }
 
@@ -221,36 +248,14 @@ namespace Certify.Server.Hub.Api.Services
                     return;
                 }
 
-                _logger.LogWarning("{svc} Instance {instanceId} did not send its managed items, the refresh will be tried again", _serviceName, instanceId);
+                _logger.LogWarning("{svc} Instance {instanceId} did not send its managed items, the refresh will be tried again", ServiceName, instanceId);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "{svc} Instance {instanceId} managed items refresh failed, the refresh will be tried again", _serviceName, instanceId);
+                _logger.LogWarning(ex, "{svc} Instance {instanceId} managed items refresh failed, the refresh will be tried again", ServiceName, instanceId);
             }
 
             _stateProvider.MarkItemRefreshDue(instanceId);
-        }
-
-        /// <summary>
-        /// Stop the management worker
-        /// </summary>
-        /// <param name="stoppingToken"></param>
-        /// <returns></returns>
-        public Task StopAsync(CancellationToken stoppingToken)
-        {
-            _logger.LogInformation("{svc} is stopping.", _serviceName);
-
-            _timer?.Change(Timeout.Infinite, 0);
-
-            return Task.CompletedTask;
-        }
-
-        /// <summary>
-        /// Dispose of the management worker timer etc
-        /// </summary>
-        public void Dispose()
-        {
-            _timer?.Dispose();
         }
     }
 }

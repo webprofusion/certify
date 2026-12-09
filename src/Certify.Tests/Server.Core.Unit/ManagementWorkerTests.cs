@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Reflection;
+using System.Threading.Tasks;
 using Certify.Models;
 using Certify.Models.Hub;
 using Certify.Models.Reporting;
@@ -42,7 +42,7 @@ namespace Certify.Tests.Server.Core.Unit
         }
 
         [TestMethod]
-        public void DoWork_EvictsRuntimeCache_ForInstancesNotSeenSinceExpiry()
+        public async Task DoWork_EvictsRuntimeCache_ForInstancesNotSeenSinceExpiry()
         {
             var staleInstance = new ManagedInstanceInfo
             {
@@ -72,7 +72,7 @@ namespace Certify.Tests.Server.Core.Unit
                 stateProvider.Object,
                 managementApi);
 
-            InvokeDoWork(worker);
+            await worker.RunBatchAsync();
 
             stateProvider.Verify(x => x.RemoveManagedInstanceRuntimeState("stale-1"), Times.Once);
             stateProvider.Verify(x => x.GetInstancesNotSeenSince(It.Is<DateTimeOffset>(cutoff => cutoff <= DateTimeOffset.UtcNow.AddMinutes(-29) && cutoff >= DateTimeOffset.UtcNow.AddMinutes(-31))), Times.Once);
@@ -117,7 +117,7 @@ namespace Certify.Tests.Server.Core.Unit
 
         [TestMethod]
         [Description("An instance which does not send its items when they are due a refresh is asked again later")]
-        public void DoWork_ItemRefreshNotAnswered_IsDueAgain()
+        public async Task DoWork_ItemRefreshNotAnswered_IsDueAgain()
         {
             var instance = new ManagedInstanceInfo
             {
@@ -141,19 +141,13 @@ namespace Certify.Tests.Server.Core.Unit
                 new ManagementAPI(stateProvider.Object, hubClientContext.Object, Mock.Of<ILogger<ManagementAPI>>()));
 
             // the instance has no connection to send the request on, so no items come back
-            InvokeDoWork(worker);
+            await worker.RunBatchAsync();
+
+            // RefreshInstanceManagedItems runs as a background task triggered from RunBatchAsync; yield briefly for it to complete
+            await Task.Delay(50);
 
             stateProvider.Verify(x => x.MarkItemRefreshDue("instance-1"), Times.Once);
-            stateProvider.Verify(x => x.UpdateInstanceItemInfo(It.IsAny<string>(), It.IsAny<List<ManagedCertificate>>()), Times.Never);
-        }
-
-        private static void InvokeDoWork(ManagementWorker worker)
-        {
-            var method = typeof(ManagementWorker).GetMethod("DoWork", BindingFlags.Instance | BindingFlags.NonPublic);
-
-            Assert.IsNotNull(method, "Expected ManagementWorker.DoWork to exist.");
-
-            method.Invoke(worker, [null]);
+            stateProvider.Verify(x => x.UpdateInstanceItemInfo(It.IsAny<string>(), It.IsAny<List<ManagedCertificate>>(), It.IsAny<long?>()), Times.Never);
         }
     }
 }

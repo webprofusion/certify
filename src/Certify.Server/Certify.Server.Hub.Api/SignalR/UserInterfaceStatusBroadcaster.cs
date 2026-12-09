@@ -129,10 +129,12 @@ namespace Certify.Server.Hub.Api.SignalR
 
             if (connectionIds.Count > 0)
             {
-                await _hubContext.Clients.Clients(connectionIds).SendAsync(
-                    StatusHubMessages.SendMsg,
-                    StatusHubMessages.NotificationActionRequired,
-                    System.Text.Json.JsonSerializer.Serialize(diagnostic));
+                await TrySendAsync(
+                    () => _hubContext.Clients.Clients(connectionIds).SendAsync(
+                        StatusHubMessages.SendMsg,
+                        StatusHubMessages.NotificationActionRequired,
+                        System.Text.Json.JsonSerializer.Serialize(diagnostic)),
+                    "diagnostic action required");
             }
         }
 
@@ -167,7 +169,9 @@ namespace Certify.Server.Hub.Api.SignalR
 
             if (connectionIds.Count > 0)
             {
-                await _hubContext.Clients.Clients(connectionIds).SendAsync(StatusHubMessages.SendMsg, StatusHubMessages.NotificationActivityEvent, payload);
+                await TrySendAsync(
+                    () => _hubContext.Clients.Clients(connectionIds).SendAsync(StatusHubMessages.SendMsg, StatusHubMessages.NotificationActivityEvent, payload),
+                    "activity event");
             }
         }
 
@@ -237,7 +241,21 @@ namespace Certify.Server.Hub.Api.SignalR
 
             if (connectionIds.Count > 0)
             {
-                await send(_hubContext.Clients.Clients(connectionIds));
+                await TrySendAsync(
+                    () => send(_hubContext.Clients.Clients(connectionIds)),
+                    $"managed item update ({managedItemId})");
+            }
+        }
+
+        private async Task TrySendAsync(Func<Task> send, string description)
+        {
+            try
+            {
+                await send();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast UI status message ({description}).", description);
             }
         }
 

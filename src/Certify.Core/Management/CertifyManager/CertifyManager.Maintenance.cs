@@ -225,8 +225,11 @@ namespace Certify.Management
 
                 await CheckStoredCredentials();
 
-                // perform item db maintenance
-                await _itemManager.PerformMaintenance();
+                // perform item db maintenance when data store is available
+                if (!IsInDegradedMode && _itemManager != null)
+                {
+                    await _itemManager.PerformMaintenance();
+                }
 
                 // PerformCAMaintenance();
 
@@ -266,32 +269,30 @@ namespace Certify.Management
             return steps;
         }
 
-        private DateTimeOffset? _lastStatusCheckInProgress = null;
+        private int _isStatusCheckInProgress = 0;
 
         /// <summary>
         /// When called, perform OCSP checks and ACME Renewal Info (ARI) checks on all managed certs or a subsample, or a single item
         /// </summary>
         private async Task PerformCertificateStatusChecks(CancellationToken cancelToken, string managedItemId = null)
         {
-            if (_lastStatusCheckInProgress != null)
+            if (IsInDegradedMode || _itemManager == null)
             {
-                _serviceLog.Warning("PerformCertificateStatusChecks: already in progress, skipping..");
+                _serviceLog?.Warning("PerformCertificateStatusChecks: skipped while data store is unavailable.");
                 return;
             }
 
-            cancelToken.Register(() =>
+            if (Interlocked.CompareExchange(ref _isStatusCheckInProgress, 1, 0) != 0)
             {
-                // clear tracking of in-progress status checks
-                _lastStatusCheckInProgress = null;
-            });
-
-            _lastStatusCheckInProgress = DateTimeOffset.UtcNow;
+                _serviceLog?.Warning("PerformCertificateStatusChecks: already in progress, skipping..");
+                return;
+            }
 
             try
             {
                 // perform OCSP checks for every active cert, possibly once per day. If revoked, immediately renew.
                 // perform ARI RenewalInfo checks (where supported by the CA), possibly once per day, if suggested renewal much less than planned renewal then set planned renewal date in window or immediate
-                _serviceLog.Verbose("Performing Certificate Status Checks");
+                _serviceLog?.Verbose("Performing Certificate Status Checks");
 
                 var batchSize = 100;
                 var checkThrottleMS = 2500;
@@ -310,7 +311,7 @@ namespace Certify.Management
 
                 if (ocspItemsToCheck?.Any() == true)
                 {
-                    _serviceLog.Information(template: $"Checking OCSP (where available) for {ocspItemsToCheck.Count} items");
+                    _serviceLog?.Information(template: $"Checking OCSP (where available) for {ocspItemsToCheck.Count} items");
 
                     foreach (var item in ocspItemsToCheck)
                     {
@@ -321,10 +322,17 @@ namespace Certify.Management
 
                         await PerformOcspStatusCheck(_serviceLog, completedOcspUpdateChecks, itemsWhichRequireRenewal, itemsOcspRevoked, itemsOcspExpired, item);
 
-                        await Task.Delay(checkThrottleMS);
+                        try
+                        {
+                            await Task.Delay(checkThrottleMS, cancelToken);
+                        }
+                        catch (OperationCanceledException) when (cancelToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
                     }
 
-                    _serviceLog.Verbose("Completed OCSP status checks");
+                    _serviceLog?.Verbose("Completed OCSP status checks");
                 }
 
                 if (!disableARIChecks && !cancelToken.IsCancellationRequested)
@@ -333,7 +341,7 @@ namespace Certify.Management
 
                     if (renewalInfoItemsToCheck?.Any() == true)
                     {
-                        _serviceLog.Debug($"Performing Renewal Info checks for {renewalInfoItemsToCheck.Count} items");
+                        _serviceLog?.Debug($"Performing Renewal Info checks for {renewalInfoItemsToCheck.Count} items");
 
                         var directoryInfoCache = new Dictionary<string, AcmeDirectoryInfo>();
 
@@ -346,7 +354,14 @@ namespace Certify.Management
 
                             await PerformRenewalInfoCheck(_serviceLog, completedRenewalInfoChecks, itemsWhichRequireRenewal, itemsViaARI, directoryInfoCache, item);
 
-                            await Task.Delay(checkThrottleMS);
+                            try
+                            {
+                                await Task.Delay(checkThrottleMS, cancelToken);
+                            }
+                            catch (OperationCanceledException) when (cancelToken.IsCancellationRequested)
+                            {
+                                break;
+                            }
                         }
                     }
                 }
@@ -450,13 +465,15 @@ namespace Certify.Management
                     }
                 }
 
-                _lastStatusCheckInProgress = null;
-                _serviceLog.Verbose("Completed Certificate Status Checks");
+                _serviceLog?.Verbose("Completed Certificate Status Checks");
             }
             catch (Exception ex)
             {
-                _lastStatusCheckInProgress = null;
-                _serviceLog.Error(ex, "Certificate Status Checks Failed: {err}", ex.Message);
+                _serviceLog?.Error(ex, "Certificate Status Checks Failed: {err}", ex.Message);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isStatusCheckInProgress, 0);
             }
         }
 

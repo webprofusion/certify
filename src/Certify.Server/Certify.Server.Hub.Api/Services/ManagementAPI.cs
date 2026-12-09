@@ -342,7 +342,7 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="cmd">The command request to send.</param>
         /// <param name="timeout">How long to wait for a remote instance to respond, the default wait if not given.</param>
         /// <returns>An <see cref="InstanceCommandResult"/> that contains the result of the command if available.</returns>
-        private async Task<InstanceCommandResult?> GetCommandResult(string instanceId, InstanceCommandRequest cmd, TimeSpan? timeout = null)
+        private async Task<InstanceCommandResult?> GetCommandResult(string instanceId, InstanceCommandRequest cmd, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
         {
             if (_certifyManager != null && instanceId == _mgmtStateProvider.GetManagementHubInstanceId())
             {
@@ -360,8 +360,21 @@ namespace Certify.Server.Hub.Api.Services
                 }
 
                 _mgmtStateProvider.AddAwaitedCommandRequest(cmd);
-                await _mgmtHubContext.Clients.Client(connectionId).SendCommandRequest(cmd);
-                return await _mgmtStateProvider.ConsumeAwaitedCommandResult(cmd, timeout);
+
+                try
+                {
+                    await _mgmtHubContext.Clients.Client(connectionId).SendCommandRequest(cmd);
+                }
+                catch (Exception ex)
+                {
+                    _mgmtStateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
+                    _log.LogWarning(ex, "Failed to send command {cmdId} {cmdType} to instance {instanceId}.", cmd.CommandId, cmd.CommandType, instanceId);
+                    return null;
+                }
+
+                return cancellationToken.CanBeCanceled
+                    ? await _mgmtStateProvider.ConsumeAwaitedCommandResult(cmd, timeout, cancellationToken)
+                    : await _mgmtStateProvider.ConsumeAwaitedCommandResult(cmd, timeout);
             }
         }
 
@@ -405,7 +418,19 @@ namespace Certify.Server.Hub.Api.Services
                     _mgmtStateProvider.AddAwaitedCommandRequest(cmd);
                 }
 
-                await _mgmtHubContext.Clients.Client(connectionId).SendCommandRequest(cmd);
+                try
+                {
+                    await _mgmtHubContext.Clients.Client(connectionId).SendCommandRequest(cmd);
+                }
+                catch
+                {
+                    if (isOptionallyAwaited)
+                    {
+                        _mgmtStateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
+                    }
+
+                    throw;
+                }
             }
         }
 
@@ -485,7 +510,15 @@ namespace Certify.Server.Hub.Api.Services
 
             if (result?.Value != null)
             {
-                return new(InstanceQueryOutcome.Replied, JsonSerializer.Deserialize<T>(result.Value, Certify.Shared.JsonOptions.DefaultJsonSerializerOptions), result.Message);
+                try
+                {
+                    return new(InstanceQueryOutcome.Replied, JsonSerializer.Deserialize<T>(result.Value, Certify.Shared.JsonOptions.DefaultJsonSerializerOptions), result.Message);
+                }
+                catch (JsonException ex)
+                {
+                    _log.LogWarning(ex, "Instance {instanceId} returned invalid JSON for command {cmdId} {cmdType}.", instanceId, cmd.CommandId, commandType);
+                    return new(InstanceQueryOutcome.NoResponse, default, $"Instance {instanceId} returned an unreadable response for {commandType}.");
+                }
             }
 
             if (isSent)
@@ -1297,13 +1330,13 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="instanceId">The target instance identifier.</param>
         /// <param name="managedCertId">The managed certificate identifier.</param>
         /// <param name="currentAuthContext">The current authentication context.</param>
-        internal async Task PerformManagedCertificateRequestAndWait(string instanceId, string managedCertId, AuthContext? currentAuthContext)
+        internal async Task PerformManagedCertificateRequestAndWait(string instanceId, string managedCertId, AuthContext? currentAuthContext, CancellationToken cancellationToken = default)
         {
             var cmd = await CreateManagedCertificateRequestCommand(instanceId, managedCertId, currentAuthContext);
             cmd.IsResultAwaited = true;
 
             // an order can wait on challenge validation for some time
-            await GetCommandResult(instanceId, cmd, TimeSpan.FromMinutes(10));
+            await GetCommandResult(instanceId, cmd, TimeSpan.FromMinutes(10), cancellationToken);
         }
 
         private async Task<InstanceCommandRequest> CreateManagedCertificateRequestCommand(string instanceId, string managedCertId, AuthContext? currentAuthContext)

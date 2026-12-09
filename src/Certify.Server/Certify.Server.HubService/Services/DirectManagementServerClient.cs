@@ -36,17 +36,23 @@ namespace Certify.Server.HubService.Services
         /// </summary>
         public event Func<ManagedInstanceItems>? OnGetInstanceItems;
 
-        private IInstanceManagementHub _managementHub;
-        private ManagedInstanceInfo _instanceInfo = default!;
+        private readonly IInstanceManagementHub _managementHub;
+        private readonly ILogger<DirectManagementServerClient>? _logger;
+        private ManagedInstanceInfo? _instanceInfo;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="DirectManagementServerClient"/> class.
         /// </summary>
-
         /// <param name="serviceProvider">The service provider.</param>
         /// <param name="instanceManagementHub">The instance management hub.</param>
-        public DirectManagementServerClient(IServiceProvider serviceProvider, IInstanceManagementHub instanceManagementHub)
+        /// <param name="logger">Optional logger.</param>
+        public DirectManagementServerClient(
+            IServiceProvider serviceProvider,
+            IInstanceManagementHub instanceManagementHub,
+            ILogger<DirectManagementServerClient>? logger = null)
         {
             _managementHub = instanceManagementHub;
+            _logger = logger;
         }
 
         /// <inheritdoc/>
@@ -61,37 +67,59 @@ namespace Certify.Server.HubService.Services
         /// <inheritdoc/>
         public void SendInstanceInfo(Guid commandId, bool isCommandResponse)
         {
-            System.Diagnostics.Debug.WriteLine("SendInstanceInfo");
+            var instanceInfo = _instanceInfo;
+            if (instanceInfo == null)
+            {
+                _logger?.LogWarning("DirectManagementServerClient: cannot send instance info before UpdateCachedInstanceInfo has been called.");
+                return;
+            }
 
             var result = new InstanceCommandResult
             {
                 CommandId = commandId,
-                InstanceId = _instanceInfo.InstanceId,
+                InstanceId = instanceInfo.InstanceId,
                 CommandType = ManagementHubCommands.GetInstanceInfo,
-                Value = System.Text.Json.JsonSerializer.Serialize(_instanceInfo),
-                IsCommandResponse = isCommandResponse
+                Value = System.Text.Json.JsonSerializer.Serialize(instanceInfo),
+                IsCommandResponse = isCommandResponse,
+                ObjectValue = instanceInfo
             };
 
-            result.ObjectValue = _instanceInfo;
-
-            _managementHub.ReceiveCommandResult(result);
+            _ = ForwardCommandResultSafe(result);
         }
 
         /// <inheritdoc/>
         public void SendNotificationToManagementHub(string msgCommandType, object updateMsg)
         {
+            var instanceInfo = _instanceInfo;
+            if (instanceInfo == null)
+            {
+                _logger?.LogWarning("DirectManagementServerClient: cannot send notification {cmdType} before UpdateCachedInstanceInfo has been called.", msgCommandType);
+                return;
+            }
+
             var result = new InstanceCommandResult
             {
                 CommandId = Guid.NewGuid(),
-                InstanceId = _instanceInfo.InstanceId,
+                InstanceId = instanceInfo.InstanceId,
                 CommandType = msgCommandType,
                 Value = System.Text.Json.JsonSerializer.Serialize(updateMsg),
                 ObjectValue = updateMsg,
                 IsCommandResponse = false
             };
 
-            result.ObjectValue = updateMsg;
-            _managementHub.ReceiveCommandResult(result);
+            _ = ForwardCommandResultSafe(result);
+        }
+
+        private async Task ForwardCommandResultSafe(InstanceCommandResult result)
+        {
+            try
+            {
+                await _managementHub.ReceiveCommandResult(result);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "DirectManagementServerClient: failed to forward direct command result {cmdType} ({cmdId}).", result.CommandType, result.CommandId);
+            }
         }
 
         /// <inheritdoc/>

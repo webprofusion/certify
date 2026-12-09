@@ -44,6 +44,17 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// <param name="timeout">how long to wait for the result, 5 seconds if not given</param>
         /// <returns></returns>
         Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout = null);
+
+        /// <summary>
+        /// Wait for a command result to be available with cancellation support
+        /// </summary>
+        Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout, CancellationToken cancellationToken)
+            => ConsumeAwaitedCommandResult(cmd, timeout);
+
+        /// <summary>
+        /// Remove pending command requests older than <paramref name="maxAge"/> so unanswered fire-and-forget commands cannot accumulate
+        /// </summary>
+        void SweepExpiredPendingCommands(TimeSpan maxAge) { }
         /// <summary>
         /// Replace an instance's cached items with a full list. Given the <see cref="GetItemChangeSequence"/> from when the
         /// list was requested, single item changes cached since are kept in place of the listed copies.
@@ -75,6 +86,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         ConcurrentDictionary<string, StatusSummary> GetManagedInstanceStatusSummaries();
         StatusSummary? GetManagedInstanceStatusSummary(string instanceId);
         void UpdateInstanceConnectionStatus(string instanceId, string status);
+        void UpdateConnectionStatus(string connectionId, string status);
 
         IEnumerable<ManagedInstanceInfo> GetInstancesNotSeenSince(DateTimeOffset cutoff);
 
@@ -88,9 +100,22 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
     /// </summary>
     public class InstanceManagementStateProvider : IInstanceManagementStateProvider
     {
+        private sealed class PendingCommand
+        {
+            public PendingCommand(InstanceCommandRequest request)
+            {
+                Request = request;
+                CreatedAt = DateTimeOffset.UtcNow;
+                Completion = new TaskCompletionSource<InstanceCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            public InstanceCommandRequest Request { get; }
+            public DateTimeOffset CreatedAt { get; }
+            public TaskCompletionSource<InstanceCommandResult> Completion { get; }
+        }
+
         private ConcurrentDictionary<string, ManagedInstanceInfo> _instanceConnections = [];
-        private ConcurrentDictionary<Guid, InstanceCommandRequest> _awaitedCommandRequests = [];
-        private ConcurrentDictionary<Guid, InstanceCommandResult> _awaitedCommandResults = [];
+        private ConcurrentDictionary<Guid, PendingCommand> _pendingCommands = [];
 
         private ConcurrentDictionary<string, ManagedInstanceItems> _managedInstanceItems = [];
         private readonly object _managedInstanceItemsChangeLock = new();
@@ -111,7 +136,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         private ConcurrentDictionary<string, DateTimeOffset> _itemRefreshesTaken = [];
         private ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> _instanceCertificateAuthorityTitles = new(StringComparer.OrdinalIgnoreCase);
 
-        private List<ActionStep> _systemStatusItems = [];
+        private ConcurrentDictionary<string, ActionStep> _systemStatusItems = new(StringComparer.OrdinalIgnoreCase);
 
         private ILogger<InstanceManagementStateProvider> _logger;
         private string _mgmtHubInstanceId = string.Empty;
@@ -307,7 +332,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         {
             _logger.LogDebug("[AddAwaitedCommandRequest] Issued command {commandId} {cmdType}.", command.CommandId, command.CommandType);
 
-            _awaitedCommandRequests.AddOrUpdate(command.CommandId, command, (i, oldValue) => { return command; });
+            _pendingCommands[command.CommandId] = new PendingCommand(command);
         }
 
         /// <summary>
@@ -317,18 +342,24 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// <returns></returns>
         public InstanceCommandRequest? GetAwaitedCommandRequest(Guid commandId)
         {
-            _awaitedCommandRequests.TryGetValue(commandId, out var cmd);
-            return cmd;
+            return _pendingCommands.TryGetValue(commandId, out var pending) ? pending.Request : null;
         }
 
         /// <summary>
-        /// Add a command result we are waiting for
+        /// Add a command result we are waiting for. Unsolicited or late results for commands no longer awaited are ignored.
         /// </summary>
         /// <param name="result"></param>
         public void AddAwaitedCommandResult(InstanceCommandResult result)
         {
-            _logger.LogDebug("[AddAwaitedCommandResult] {commandId} {cmdType}.", result.CommandId, result.CommandType);
-            _awaitedCommandResults.AddOrUpdate(result.CommandId, result, (i, oldValue) => result);
+            if (_pendingCommands.TryGetValue(result.CommandId, out var pending))
+            {
+                _logger.LogDebug("[AddAwaitedCommandResult] {commandId} {cmdType}.", result.CommandId, result.CommandType);
+                pending.Completion.TrySetResult(result);
+            }
+            else
+            {
+                _logger.LogDebug("[AddAwaitedCommandResult] Ignored late or unawaited result {commandId} {cmdType}.", result.CommandId, result.CommandType);
+            }
         }
 
         /// <summary>
@@ -337,30 +368,42 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// <param name="cmd"></param>
         /// <param name="timeout">how long to wait for the result, 5 seconds if not given</param>
         /// <returns></returns>
-        public async Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout = null)
+        public Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout = null)
+            => ConsumeAwaitedCommandResult(cmd, timeout, CancellationToken.None);
+
+        /// <summary>
+        /// Wait for a command result to be available with cancellation support
+        /// </summary>
+        public async Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout, CancellationToken cancellationToken)
         {
             _logger.LogDebug("[ConsumeAwaitedCommandResult] Waiting for command result {commandId}..", cmd.CommandId);
-            var giveUpAt = DateTimeOffset.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
 
-            while (DateTimeOffset.UtcNow < giveUpAt && !_awaitedCommandResults.TryGetValue(cmd.CommandId, out _))
+            if (!_pendingCommands.TryGetValue(cmd.CommandId, out var pending))
             {
-                await Task.Delay(100);
+                return null;
             }
 
-            _awaitedCommandResults.Remove(cmd.CommandId, out var cmdResult);
-
-            if (cmdResult == null)
+            try
+            {
+                var waitTimeout = timeout ?? TimeSpan.FromSeconds(5);
+                var cmdResult = await pending.Completion.Task.WaitAsync(waitTimeout, cancellationToken);
+                _logger.LogDebug("[ConsumeAwaitedCommandResult] Received and consumed command result {commandId} {cmdType}..", cmd.CommandId, cmd.CommandType);
+                return cmdResult;
+            }
+            catch (TimeoutException)
             {
                 _logger.LogDebug("[ConsumeAwaitedCommandResult] Gave up waiting for command result {commandId} {cmdType}..", cmd.CommandId, cmd.CommandType);
+                return null;
             }
-            else
+            catch (OperationCanceledException)
             {
-                _logger.LogDebug("[ConsumeAwaitedCommandResult] Received and consumed command result {commandId} {cmdType}..", cmd.CommandId, cmd.CommandType);
+                _logger.LogDebug("[ConsumeAwaitedCommandResult] Cancelled waiting for command result {commandId} {cmdType}..", cmd.CommandId, cmd.CommandType);
+                return null;
             }
-
-            RemoveAwaitedCommandRequest(cmd.CommandId);
-
-            return cmdResult;
+            finally
+            {
+                RemoveAwaitedCommandRequest(cmd.CommandId);
+            }
         }
 
         /// <summary>
@@ -369,11 +412,28 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// <param name="commandId"></param>
         public void RemoveAwaitedCommandRequest(Guid commandId)
         {
-            _awaitedCommandRequests.Remove(commandId, out var request);
-
-            if (request != null)
+            if (_pendingCommands.TryRemove(commandId, out var pending))
             {
-                _logger.LogDebug("[RemoveAwaitedCommandRequest] Removed awaited command request {commandId} {cmdType}..", request.CommandId, request.CommandType);
+                pending.Completion.TrySetCanceled();
+                _logger.LogDebug("[RemoveAwaitedCommandRequest] Removed awaited command request {commandId} {cmdType}..", pending.Request.CommandId, pending.Request.CommandType);
+            }
+        }
+
+        /// <summary>
+        /// Remove pending command requests older than <paramref name="maxAge"/> so unanswered commands do not accumulate.
+        /// </summary>
+        public void SweepExpiredPendingCommands(TimeSpan maxAge)
+        {
+            var cutoff = DateTimeOffset.UtcNow - maxAge;
+            foreach (var kvp in _pendingCommands)
+            {
+                if (kvp.Value.CreatedAt <= cutoff)
+                {
+                    if (_pendingCommands.TryRemove(kvp.Key, out var removed))
+                    {
+                        removed.Completion.TrySetCanceled();
+                    }
+                }
             }
         }
 
@@ -569,7 +629,20 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                 _itemChanges.Remove(instanceId);
             }
 
-            if (removedItems || removedSummary)
+            // Evict disconnected connection entries for this stale instance so decommissioned instances do not
+            // remain tracked and re-trigger eviction every worker tick, while leaving active connections intact.
+            var disconnectedKeys = _instanceConnections
+                .Where(kvp => string.Equals(kvp.Value.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase)
+                    && kvp.Value.ConnectionStatus == ConnectionStatus.Disconnected)
+                .Select(kvp => kvp.Key)
+                .ToList();
+
+            foreach (var key in disconnectedKeys)
+            {
+                _instanceConnections.TryRemove(key, out _);
+            }
+
+            if (removedItems || removedSummary || disconnectedKeys.Count > 0)
             {
                 _logger.LogInformation(
                     "Removed cached runtime state for managed instance {instanceId}. RemovedItems: {removedItems}. RemovedItemCount: {itemCount}. RemovedSummary: {removedSummary}.",
@@ -639,19 +712,36 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         }
 
         /// <summary>
+        /// Update the connection status for a specific SignalR connection ID so an older disconnecting connection
+        /// cannot overwrite the status of a newer reconnected connection for the same instance.
+        /// </summary>
+        /// <param name="connectionId">The SignalR connection ID.</param>
+        /// <param name="status">The new connection status.</param>
+        public void UpdateConnectionStatus(string connectionId, string status)
+        {
+            if (string.IsNullOrWhiteSpace(connectionId))
+            {
+                return;
+            }
+
+            if (_instanceConnections.TryGetValue(connectionId, out var info))
+            {
+                info.ConnectionStatus = status;
+            }
+        }
+
+        /// <summary>
         /// Adds a new system status item or updates an existing one in the collection.
         /// </summary>
         /// <param name="status">Represents the action step to be added or updated in the system status items.</param>
         public void AddOrUpdateSystemStatusItem(ActionStep status)
         {
-            var existing = _systemStatusItems.FirstOrDefault(k => k.Key == status.Key);
-
-            if (existing != null)
+            if (status == null || string.IsNullOrWhiteSpace(status.Key))
             {
-                _systemStatusItems.Remove(existing);
+                return;
             }
 
-            _systemStatusItems.Add(status);
+            _systemStatusItems[status.Key] = status;
         }
 
         /// <summary>
@@ -660,7 +750,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// <returns>Returns a List of ActionStep objects.</returns>
         public List<ActionStep> GetSystemStatusItems()
         {
-            return _systemStatusItems.ToList();
+            return _systemStatusItems.Values.ToList();
         }
     }
 }

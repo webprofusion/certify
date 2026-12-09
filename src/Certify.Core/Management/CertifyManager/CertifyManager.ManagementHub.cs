@@ -883,6 +883,15 @@ namespace Certify.Management
             _managementServerClientHubUri = null;
 
             await client.Disconnect();
+
+            if (client is IAsyncDisposable asyncDisposable)
+            {
+                await asyncDisposable.DisposeAsync();
+            }
+            else if (client is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
         }
 
         private void SendHeartbeatToManagementHub()
@@ -984,7 +993,7 @@ namespace Certify.Management
             {
                 try
                 {
-                    _managementServerClient = new ManagementServerClient(hubUri, instanceInfo);
+                    _managementServerClient = new ManagementServerClient(hubUri, instanceInfo, msg => _serviceLog?.Debug(msg));
                     _managementServerClientHubUri = hubUri;
 
                     _managementServerClient.OnGetCommandResult += PerformHubCommandWithResult;
@@ -1079,6 +1088,24 @@ namespace Certify.Management
 
         public async Task<InstanceCommandResult> PerformHubCommandWithResult(InstanceCommandRequest arg)
         {
+            try
+            {
+                return await PerformHubCommandWithResultCore(arg);
+            }
+            catch (Exception ex)
+            {
+                _serviceLog?.Error(ex, "PerformHubCommandWithResult failed for command {cmdId} {cmdType}.", arg?.CommandId, arg?.CommandType);
+                return new InstanceCommandResult
+                {
+                    CommandId = arg?.CommandId ?? Guid.Empty,
+                    CommandType = arg?.CommandType,
+                    Message = $"Command failed: {ex.Message}"
+                };
+            }
+        }
+
+        private async Task<InstanceCommandResult> PerformHubCommandWithResultCore(InstanceCommandRequest arg)
+        {
             object val = null;
 
             // why the command was not carried out, for a command which can be refused
@@ -1119,7 +1146,7 @@ namespace Certify.Management
                 var managedCertIdArg = args.FirstOrDefault(a => a.Key == "managedCertId");
                 var limit = args.FirstOrDefault(a => a.Key == "limit");
 
-                val = await GetItemLog(managedCertIdArg.Value, int.Parse(limit.Value));
+                val = await GetItemLog(managedCertIdArg.Value, int.TryParse(limit.Value, out var parsedLimit) ? parsedLimit : 100);
             }
             else if (arg.CommandType == ManagementHubCommands.GetSystemLogFiles)
             {
@@ -1131,7 +1158,7 @@ namespace Certify.Management
                 var logNameArg = args.FirstOrDefault(a => a.Key == "logName");
                 var limit = args.FirstOrDefault(a => a.Key == "limit");
 
-                val = await GetServiceLog(logNameArg.Value, int.Parse(limit.Value));
+                val = await GetServiceLog(logNameArg.Value, int.TryParse(limit.Value, out var parsedLimit) ? parsedLimit : 100);
             }
             else if (arg.CommandType == ManagementHubCommands.GetManagedItemRenewalPreview)
             {
@@ -1313,7 +1340,8 @@ namespace Certify.Management
                 var args = JsonSerializer.Deserialize<KeyValuePair<string, string>[]>(arg.Value, JsonOptions.DefaultJsonSerializerOptions);
                 var itemArg = args.FirstOrDefault(a => a.Key == "storageKey");
                 var deactivateArg = args.FirstOrDefault(a => a.Key == "deactivate");
-                val = await RemoveAccount(itemArg.Value, bool.Parse(deactivateArg.Value));
+                var deactivate = bool.TryParse(deactivateArg.Value, out var parsedDeactivate) && parsedDeactivate;
+                val = await RemoveAccount(itemArg.Value, deactivate);
             }
             else if (arg.CommandType == ManagementHubCommands.ExportAcmeAccount)
             {
@@ -1649,12 +1677,18 @@ namespace Certify.Management
                 // discard the cached token so the next connection attempt acquires a new one
                 StoreHubConnectionToken(null);
 
-                await _managementServerClient.Disconnect();
+                if (_managementServerClient != null)
+                {
+                    await _managementServerClient.Disconnect();
+                }
             }
             else if (arg.CommandType == ManagementHubCommands.Reconnect)
             {
                 _serviceLog.Information("Hub has requested that this instance re-connect");
-                await _managementServerClient.Disconnect();
+                if (_managementServerClient != null)
+                {
+                    await _managementServerClient.Disconnect();
+                }
             }
             else if (arg.CommandType == ManagementHubCommands.RejoinManagementHub)
             {
@@ -1685,18 +1719,25 @@ namespace Certify.Management
                 _serviceLog.Information("Hub has requested that this instance refresh its external certificate manager cache.");
                 _ = Task.Run(async () =>
                 {
-                    var refreshResult = await RefreshExternalManagedCertificateCache();
-                    if (refreshResult.IsSuccess)
+                    try
                     {
-                        _serviceLog.Information(refreshResult.Message);
+                        var refreshResult = await RefreshExternalManagedCertificateCache();
+                        if (refreshResult.IsSuccess)
+                        {
+                            _serviceLog.Information(refreshResult.Message);
+                        }
+                        else if (refreshResult.IsWarning)
+                        {
+                            _serviceLog.Warning(refreshResult.Message);
+                        }
+                        else
+                        {
+                            _serviceLog.Error(refreshResult.Message);
+                        }
                     }
-                    else if (refreshResult.IsWarning)
+                    catch (Exception ex)
                     {
-                        _serviceLog.Warning(refreshResult.Message);
-                    }
-                    else
-                    {
-                        _serviceLog.Error(refreshResult.Message);
+                        _serviceLog?.Error(ex, "Unhandled exception while refreshing external managed certificate cache.");
                     }
                 });
                 val = new ActionResult("External certificate manager cache refresh initiated.", true);

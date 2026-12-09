@@ -77,25 +77,29 @@ namespace Certify.Server.Hub.Api.Services.Acme
             {
                 await foreach (var task in _channel.Reader.ReadAllAsync(cancellationToken))
                 {
-                    await _slots.WaitAsync(cancellationToken);
-
                     // tasks are dispatched in queue order and an order's processing task is queued before its
-                    // finalize task, so the processing task is registered (and holds a slot) before finalize looks
+                    // finalize task, so register processing before finalize looks, and only acquire a concurrency
+                    // slot once any prerequisite processing task has completed so finalize tasks cannot starve slots.
                     TaskCompletionSource? processed = null;
                     Task? processedFirst = null;
 
                     if (task.Type == AcmeTaskType.ProcessOrder)
                     {
+                        await _slots.WaitAsync(cancellationToken);
                         processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                         _processing[task.OrderId] = processed.Task;
                     }
                     else
                     {
                         _processing.TryGetValue(task.OrderId, out processedFirst);
+                        if (processedFirst == null)
+                        {
+                            await _slots.WaitAsync(cancellationToken);
+                        }
                     }
 
                     running.RemoveAll(t => t.IsCompleted);
-                    running.Add(RunTaskAsync(task, handler, processedFirst, processed, cancellationToken));
+                    running.Add(RunTaskAsync(task, handler, processedFirst, processed, slotAlreadyAcquired: processedFirst == null, cancellationToken));
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -111,16 +115,25 @@ namespace Certify.Server.Hub.Api.Services.Acme
             Func<AcmeOrderTask, CancellationToken, Task> handler,
             Task? processedFirst,
             TaskCompletionSource? processed,
+            bool slotAlreadyAcquired,
             CancellationToken cancellationToken)
         {
+            var holdsSlot = slotAlreadyAcquired;
+
             try
             {
                 if (processedFirst != null)
                 {
                     await processedFirst;
+                    await _slots.WaitAsync(cancellationToken);
+                    holdsSlot = true;
                 }
 
                 await handler(task, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // expected on shutdown
             }
             catch (Exception ex)
             {
@@ -135,7 +148,10 @@ namespace Certify.Server.Hub.Api.Services.Acme
                 }
 
                 CompletePendingTask(task.OrderId);
-                _slots.Release();
+                if (holdsSlot)
+                {
+                    _slots.Release();
+                }
             }
         }
 

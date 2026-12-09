@@ -78,7 +78,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// Handle connection event from an instance using SignalR
         /// </summary>
         /// <returns></returns>
-        public override Task OnConnectedAsync()
+        public override async Task OnConnectedAsync()
         {
             _logger?.LogDebug("InstanceManagementHub: Remote instance connected to management hub..");
 
@@ -89,7 +89,8 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             if (string.IsNullOrEmpty(hubAssignedId))
             {
                 _logger?.LogWarning("InstanceManagementHub: Instance connected to management hub with no Hub ID assigned.");
-                return base.OnConnectedAsync();
+                await base.OnConnectedAsync();
+                return;
             }
 
             // begin tracking connection
@@ -110,16 +111,24 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             }
 
             // at this stage we don't know which instance id this is, we need to issue a command for it to identify itself before it can participate
-            IssueCommandViaSignalR(new InstanceCommandRequest(ManagementHubCommands.GetInstanceInfo));
+            await IssueCommandViaSignalR(new InstanceCommandRequest(ManagementHubCommands.GetInstanceInfo));
 
-            return base.OnConnectedAsync();
+            await base.OnConnectedAsync();
         }
 
-        private void IssueCommandViaSignalR(InstanceCommandRequest cmd)
+        private async Task IssueCommandViaSignalR(InstanceCommandRequest cmd)
         {
             _stateProvider.AddAwaitedCommandRequest(cmd);
 
-            Clients.Caller.SendCommandRequest(cmd);
+            try
+            {
+                await Clients.Caller.SendCommandRequest(cmd);
+            }
+            catch (Exception ex)
+            {
+                _stateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
+                _logger?.LogWarning(ex, "InstanceManagementHub: failed to send command {cmdId} {cmdType} via SignalR.", cmd.CommandId, cmd.CommandType);
+            }
         }
 
         /// <summary>
@@ -135,7 +144,18 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
 
             _stateProvider.AddAwaitedCommandRequest(cmd);
 
-            var result = await _certifyManager!.PerformHubCommandWithResult(cmd);
+            InstanceCommandResult? result;
+            try
+            {
+                result = await _certifyManager!.PerformHubCommandWithResult(cmd);
+            }
+            catch (Exception ex)
+            {
+                _stateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
+                _logger?.LogError(ex, "Direct command {cmdId} {cmdType} threw an exception.", cmd.CommandId, cmd.CommandType);
+                return;
+            }
+
             if (result != null)
             {
                 result.CommandType = cmd.CommandType;
@@ -165,7 +185,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             else
             {
                 // send command to instance via SignalR on the current caller context
-                IssueCommandViaSignalR(cmd);
+                await IssueCommandViaSignalR(cmd);
             }
         }
 
@@ -180,7 +200,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
 
             if (instanceId != null)
             {
-                _stateProvider.UpdateInstanceConnectionStatus(instanceId, ConnectionStatus.Disconnected);
+                _stateProvider.UpdateConnectionStatus(Context.ConnectionId, ConnectionStatus.Disconnected);
 
                 // a later connection by the same instance (e.g. an automatic reconnect which replaced this one) means it
                 // is not actually disconnected
@@ -245,6 +265,24 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             }
         }
 
+        private T? TryDeserializePayload<T>(string? json, string commandType, string instanceId)
+        {
+            if (string.IsNullOrEmpty(json))
+            {
+                return default;
+            }
+
+            try
+            {
+                return System.Text.Json.JsonSerializer.Deserialize<T>(json, JsonOptions.DefaultJsonSerializerOptions);
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                _logger?.LogWarning(ex, "InstanceManagementHub: invalid JSON payload for {cmdType} from instance {instanceId}.", commandType, instanceId);
+                return default;
+            }
+        }
+
         /// <summary>
         /// Processes the result of a command sent to an instance, handling various command types accordingly.
         /// </summary>
@@ -259,22 +297,23 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             if (!cmd.IsResultAwaited && cmd.CommandType == ManagementHubCommands.GetManagedItems && result.Value != null)
             {
                 // remove awaited command now it's been handled
-
                 _stateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
 
                 // got items from an instance
-                var val = System.Text.Json.JsonSerializer.Deserialize<ManagedInstanceItems>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+                var val = TryDeserializePayload<ManagedInstanceItems>(result.Value, cmd.CommandType, instanceId);
+                if (val?.Items != null)
+                {
+                    _stateProvider.UpdateInstanceItemInfo(instanceId, val.Items);
 
-                _stateProvider.UpdateInstanceItemInfo(instanceId, val!.Items);
-
-                // the items name their CA by id, and custom CAs are defined on the instance, so fetch its CA titles too
-                await IssueInstanceCommand(instanceId, ManagementHubCommands.GetCertificateAuthorities);
+                    // the items name their CA by id, and custom CAs are defined on the instance, so fetch its CA titles too
+                    await IssueInstanceCommand(instanceId, ManagementHubCommands.GetCertificateAuthorities);
+                }
             }
             else if (!cmd.IsResultAwaited && cmd.CommandType == ManagementHubCommands.GetCertificateAuthorities && result.Value != null)
             {
                 _stateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
 
-                var val = System.Text.Json.JsonSerializer.Deserialize<List<CertificateAuthority>>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+                var val = TryDeserializePayload<List<CertificateAuthority>>(result.Value, cmd.CommandType, instanceId);
 
                 if (val != null)
                 {
@@ -287,15 +326,17 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                 _stateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
 
                 // got status summary
-                var val = System.Text.Json.JsonSerializer.Deserialize<StatusSummary>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
-
-                _stateProvider.UpdateInstanceStatusSummary(instanceId, val!);
+                var val = TryDeserializePayload<StatusSummary>(result.Value, cmd.CommandType, instanceId);
+                if (val != null)
+                {
+                    _stateProvider.UpdateInstanceStatusSummary(instanceId, val);
+                }
             }
             else if (!cmd.IsResultAwaited && cmd.CommandType == ManagementHubCommands.GetSystemStatusItems && result.Value != null)
             {
                 _stateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
 
-                var val = System.Text.Json.JsonSerializer.Deserialize<List<ActionStep>>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+                var val = TryDeserializePayload<List<ActionStep>>(result.Value, cmd.CommandType, instanceId);
 
                 if (val != null && _activity != null)
                 {
@@ -311,14 +352,21 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             }
             else if (result.IsCommandResponse)
             {
-                _stateProvider.AddAwaitedCommandResult(result);
+                if (cmd.IsResultAwaited)
+                {
+                    _stateProvider.AddAwaitedCommandResult(result);
+                }
+                else
+                {
+                    _stateProvider.RemoveAwaitedCommandRequest(cmd.CommandId);
+                }
             }
             else
             {
                 // item was not requested, queue for processing
                 if (result.CommandType == ManagementHubCommands.NotificationUpdatedManagedItem && result.Value != null)
                 {
-                    var updatedManagedCertificate = System.Text.Json.JsonSerializer.Deserialize<ManagedCertificate>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+                    var updatedManagedCertificate = TryDeserializePayload<ManagedCertificate>(result.Value, result.CommandType, instanceId);
                     if (updatedManagedCertificate != null)
                     {
                         // the item belongs to the instance on this connection, whatever it reports
@@ -326,9 +374,10 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
 
                         var previousManagedCertificate = GetCachedManagedCertificate(instanceId, updatedManagedCertificate.Id);
 
-                        await _uiStatus.SendManagedItemUpdated(updatedManagedCertificate);
-
+                        // Update hub cache first so a UI broadcast issue can never leave cache stale or skip push notifications
                         _stateProvider.UpdateCachedManagedInstanceItem(instanceId, updatedManagedCertificate);
+
+                        await _uiStatus.SendManagedItemUpdated(updatedManagedCertificate);
 
                         if (HasManagedCertificateVersionChanged(previousManagedCertificate, updatedManagedCertificate))
                         {
@@ -338,7 +387,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                 }
                 else if (result.CommandType == ManagementHubCommands.NotificationManagedItemRequestProgress && result.Value != null)
                 {
-                    var progressState = System.Text.Json.JsonSerializer.Deserialize<RequestProgressState>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+                    var progressState = TryDeserializePayload<RequestProgressState>(result.Value, result.CommandType, instanceId);
                     if (progressState != null)
                     {
                         if (progressState.ManagedCertificate != null)
@@ -364,9 +413,11 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                         managedItemId = result.Value.Trim().Trim('"');
                     }
 
-                    await _uiStatus.SendManagedItemRemoved(instanceId, managedItemId);
+                    var removedItem = GetCachedManagedCertificate(instanceId, managedItemId);
 
                     _stateProvider.DeleteCachedManagedInstanceItem(instanceId, managedItemId);
+
+                    await _uiStatus.SendManagedItemRemoved(instanceId, managedItemId, removedItem);
                 }
                 else if (result.CommandType == ManagementHubCommands.NotificationRequestSubscriptionUpdate && result.Value != null)
                 {
@@ -374,7 +425,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                 }
                 else if (result.CommandType == ManagementHubCommands.NotificationActivityEvent && result.Value != null && _activity != null)
                 {
-                    var activityEvent = System.Text.Json.JsonSerializer.Deserialize<ActivityEvent>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+                    var activityEvent = TryDeserializePayload<ActivityEvent>(result.Value, result.CommandType, instanceId);
 
                     if (activityEvent != null)
                     {
@@ -383,7 +434,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                 }
                 else if (result.CommandType == ManagementHubCommands.NotificationRequestRun && result.Value != null && _activity != null)
                 {
-                    var run = System.Text.Json.JsonSerializer.Deserialize<RequestRun>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+                    var run = TryDeserializePayload<RequestRun>(result.Value, result.CommandType, instanceId);
 
                     if (run != null)
                     {
@@ -395,7 +446,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
 
         private async Task HandleSubscriptionUpdateRequest(string requestingInstanceId, string serializedRequest)
         {
-            var request = System.Text.Json.JsonSerializer.Deserialize<SubscriptionUpdateRequest>(serializedRequest, JsonOptions.DefaultJsonSerializerOptions);
+            var request = TryDeserializePayload<SubscriptionUpdateRequest>(serializedRequest, ManagementHubCommands.NotificationRequestSubscriptionUpdate, requestingInstanceId);
 
             if (request == null || string.IsNullOrWhiteSpace(request.TargetManagedCertificateId))
             {
@@ -649,7 +700,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
 
         private async Task ProcessInstanceInfoResult(InstanceCommandResult result)
         {
-            var instanceInfo = result.Value == null ? null : System.Text.Json.JsonSerializer.Deserialize<ManagedInstanceInfo>(result.Value, JsonOptions.DefaultJsonSerializerOptions);
+            var instanceInfo = TryDeserializePayload<ManagedInstanceInfo>(result.Value, ManagementHubCommands.GetInstanceInfo, result.InstanceId ?? "unknown");
 
             if (instanceInfo != null)
             {
@@ -680,7 +731,20 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                 instanceInfo.SecurityPrincipalId = string.Empty;
 
                 // update our stored instance info for this instance while preserving persistent metadata fields
-                var storedInstance = await _backendClient?.GetHubManagedInstance(admittedInstanceId, null);
+                ManagedInstanceInfo? storedInstance = null;
+                var loadedStoredInstance = false;
+                if (_backendClient != null)
+                {
+                    try
+                    {
+                        storedInstance = await _backendClient.GetHubManagedInstance(admittedInstanceId, null);
+                        loadedStoredInstance = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "InstanceManagementHub: failed to load stored instance {instanceId}; continuing heartbeat update.", admittedInstanceId);
+                    }
+                }
 
                 if (storedInstance != null)
                 {
@@ -694,39 +758,49 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
 
                 // compared with what was stored before it is updated below, to record the instance joining or changing
                 // version or licence
-                if (_activity != null)
+                if (_activity != null && loadedStoredInstance)
                 {
                     await _activity.InstanceInfoReceivedAsync(storedInstance, instanceInfo);
                 }
 
-                // update our cached instance info
+                // update our cached instance info even if the backend store had a transient read error
                 _stateProvider.UpdateInstanceConnectionInfo(Context?.ConnectionId ?? _localInstanceId, instanceInfo);
 
                 _logger?.LogDebug("Received instance {instanceId} {instanceTitle} for mgmt hub connection.", instanceInfo.InstanceId, instanceInfo.Title);
 
-                if (storedInstance != null)
+                if (_backendClient != null && loadedStoredInstance)
                 {
-                    // update stored instance with any new info from the instance, but preserve existing metadata fields
-                    storedInstance.OS = instanceInfo.OS;
-                    storedInstance.OSVersion = instanceInfo.OSVersion;
-                    storedInstance.ClientName = instanceInfo.ClientName;
-                    storedInstance.ClientVersion = instanceInfo.ClientVersion;
-                    storedInstance.Title = instanceInfo.Title;
-                    storedInstance.DateLastReported = instanceInfo.DateLastReported;
-                    storedInstance.License = instanceInfo.License;
-
-                    if (!string.IsNullOrWhiteSpace(instanceInfo.InternalInstanceId))
+                    try
                     {
-                        storedInstance.InternalInstanceId = instanceInfo.InternalInstanceId;
+                        if (storedInstance != null)
+                        {
+                            // update stored instance with any new info from the instance, but preserve existing metadata fields
+                            storedInstance.OS = instanceInfo.OS;
+                            storedInstance.OSVersion = instanceInfo.OSVersion;
+                            storedInstance.ClientName = instanceInfo.ClientName;
+                            storedInstance.ClientVersion = instanceInfo.ClientVersion;
+                            storedInstance.Title = instanceInfo.Title;
+                            storedInstance.DateLastReported = instanceInfo.DateLastReported;
+                            storedInstance.License = instanceInfo.License;
+
+                            if (!string.IsNullOrWhiteSpace(instanceInfo.InternalInstanceId))
+                            {
+                                storedInstance.InternalInstanceId = instanceInfo.InternalInstanceId;
+                            }
+
+                            storedInstance.IsPendingConnection = false;
+
+                            await _backendClient.UpdateHubManagedInstance(storedInstance, null);
+                        }
+                        else
+                        {
+                            await _backendClient.AddHubManagedInstance(instanceInfo, null);
+                        }
                     }
-
-                    storedInstance.IsPendingConnection = false;
-
-                    await _backendClient?.UpdateHubManagedInstance(storedInstance, null);
-                }
-                else
-                {
-                    await _backendClient?.AddHubManagedInstance(instanceInfo, null);
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "InstanceManagementHub: failed to persist instance info for {instanceId}.", admittedInstanceId);
+                    }
                 }
 
                 // if we don't yet have any managed items for this instance, ask for them
@@ -781,7 +855,7 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             // If called in SignalR context, send to caller
             if (Context?.ConnectionId != null)
             {
-                IssueCommandViaSignalR(cmd);
+                await IssueCommandViaSignalR(cmd);
             }
             // Otherwise attempt direct communication with local instance
             else if (_hasLocalInstance)

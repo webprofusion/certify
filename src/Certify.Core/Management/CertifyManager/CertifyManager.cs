@@ -121,18 +121,7 @@ namespace Certify.Management
         private HttpClient? _hubApiHttpClient;
         private Certify.Server.Hub.Api.Client? _hubApiClient;
 
-        private System.Timers.Timer _initTimer;
-        private System.Timers.Timer _heartbeatTimer;
-        private System.Timers.Timer _frequentTimer;
-
-        /// <summary>
-        /// Gate for the frequent maintenance pass. The timer fires on its interval whether or not the previous pass has
-        /// finished, and a renewal batch can run for hours, so a pass which is still running is left to finish rather
-        /// than a second one started alongside it
-        /// </summary>
-        private int _isFrequentMaintenanceRunning = 0;
-        private System.Timers.Timer _hourlyTimer;
-        private System.Timers.Timer _dailyTimer;
+        private CancellationTokenSource? _backgroundJobsCts;
 
         private IServiceProvider _injectedServiceProvider;
         public CertifyManager(IServiceProvider injectedServiceProvider) : this()
@@ -469,163 +458,125 @@ namespace Certify.Management
             }
         }
         /// <summary>
-        /// Setup the continuous job tasks for renewals and maintenance
+        /// Setup the continuous job tasks for renewals and maintenance using non-overlapping PeriodicTimer loops
+        /// cancelled cleanly on shutdown.
         /// </summary>
         private void SetupJobs()
         {
-            // one shot init of async startup dependencies (e.g. initial connection to mgmt hub instance)
-            _initTimer = new System.Timers.Timer(2 * 1000); // 2 seconds
-            _initTimer.Elapsed += async (s, e) =>
-            {
-                _initTimer.Stop();
+            _backgroundJobsCts?.Cancel();
+            _backgroundJobsCts?.Dispose();
+            _backgroundJobsCts = new CancellationTokenSource();
+            var ct = _backgroundJobsCts.Token;
 
-                try
-                {
-                    if (string.IsNullOrWhiteSpace(_serverConfig.HubAssignedInstanceId) && Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB_AUTOJOIN") == "true")
-                    {
-                        _serverConfig.ManagementServerHubAPI = Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB");
-                        SharedUtils.ServiceConfigManager.StoreUpdatedAppServiceConfig(_serverConfig);
+            // One-shot startup hub auto-join and initial connection (delayed 2s to let service startup complete)
+            _ = RunInitialHubSetupAsync(ct);
 
-                        await JoinManagementHub(
-                            Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB"),
-                            new Models.Hub.ClientSecret
-                            {
-                                ClientId = Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB_CLIENT_ID"),
-                                Secret = Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB_CLIENT_SECRET")
-                            });
-                    }
-
-                    await EnsureMgmtHubConnection();
-                }
-                catch (Exception ex)
-                {
-                    _serviceLog?.Error(ex, "SetupJobs: unhandled exception during initial management hub connection setup.");
-                }
-            };
-            _initTimer.Start();
-
-            // n second job timer (reporting etc)
-            _heartbeatTimer = new System.Timers.Timer(30 * 1000); // every n seconds
-            _heartbeatTimer.Elapsed += _heartbeatTimer_Elapsed;
-            _heartbeatTimer.AutoReset = true;
-            _heartbeatTimer.Start();
-
-            // 5 minute job timer (renewals etc)
-            _frequentTimer = new System.Timers.Timer(5 * 60 * 1000); // every 5 minutes
-            _frequentTimer.Elapsed += _frequentTimer_Elapsed;
-            _frequentTimer.AutoReset = true;
-            _frequentTimer.Start();
-
-            // hourly jobs timer (maintenance etc)
-            _hourlyTimer = new System.Timers.Timer(60 * 60 * 1000); // every 60 minutes
-            _hourlyTimer.Elapsed += _hourlyTimer_Elapsed;
-            _hourlyTimer.AutoReset = true;
-            _hourlyTimer.Start();
-
-            // daily jobs timer (cleanup etc)
-            _dailyTimer = new System.Timers.Timer(24 * 60 * 60 * 1000); // every 24 hrs
-            _dailyTimer.Elapsed += _dailyTimer_Elapsed;
-            _dailyTimer.AutoReset = true;
-            _dailyTimer.Start();
+            // Periodic non-overlapping loops: each tick waits for the previous pass to finish, catches all
+            // non-cancellation exceptions, and exits cleanly when Cleanup() cancels _backgroundJobsCts.
+            _ = RunPeriodicJobAsync("heartbeat", TimeSpan.FromSeconds(30), RunHeartbeatPassAsync, ct);
+            _ = RunPeriodicJobAsync("frequent maintenance", TimeSpan.FromMinutes(5), RunFrequentMaintenancePassAsync, ct);
+            _ = RunPeriodicJobAsync("hourly maintenance", TimeSpan.FromHours(1), _ => PerformCertificateMaintenanceTasks(), ct);
+            _ = RunPeriodicJobAsync("daily maintenance", TimeSpan.FromHours(24), _ => PerformDailyMaintenanceTasks(), ct);
         }
 
-        private async void _dailyTimer_Elapsed(object sender, System.Timers.ElapsedEventArgs e)
+        private async Task RunInitialHubSetupAsync(CancellationToken cancellationToken)
         {
             try
             {
-                await PerformDailyMaintenanceTasks();
-            }
-            catch (Exception ex)
-            {
-                _serviceLog?.Error(ex, "_dailyTimer_Elapsed: unhandled exception during daily maintenance tasks.");
-            }
-        }
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
 
-        private async void _hourlyTimer_Elapsed(object sender, System.Timers.ElapsedEventArgs e)
-        {
-            try
-            {
-                await PerformCertificateMaintenanceTasks();
-
-                try
+                if (string.IsNullOrWhiteSpace(_serverConfig.HubAssignedInstanceId) && Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB_AUTOJOIN") == "true")
                 {
-                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Default);
-                }
-                catch
-                {
-                    // failed to perform garbage collection, ignore.
-                }
-            }
-            catch (Exception ex)
-            {
-                _serviceLog?.Error(ex, "_hourlyTimer_Elapsed: unhandled exception during hourly maintenance tasks.");
-            }
-        }
+                    _serverConfig.ManagementServerHubAPI = Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB");
+                    SharedUtils.ServiceConfigManager.StoreUpdatedAppServiceConfig(_serverConfig);
 
-        private async void _heartbeatTimer_Elapsed(object sender, System.Timers.ElapsedEventArgs e)
-        {
-            try
-            {
+                    await JoinManagementHub(
+                        Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB"),
+                        new Models.Hub.ClientSecret
+                        {
+                            ClientId = Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB_CLIENT_ID"),
+                            Secret = Environment.GetEnvironmentVariable("CERTIFY_MANAGEMENT_HUB_CLIENT_SECRET")
+                        });
+                }
+
                 await EnsureMgmtHubConnection();
-
-                if (Environment.GetEnvironmentVariable("CERTIFY_GENERATE_DEMO_ITEMS") == "true")
-                {
-                    if (Environment.GetEnvironmentVariable("CERTIFY_GENERATE_DEMO_ITEM_UPDATES") == "true")
-                    {
-                        await RandomlyUpdateDemoItems();
-                    }
-                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // expected on shutdown
             }
             catch (Exception ex)
             {
-                _serviceLog?.Error(ex, "_heartbeatTimer_Elapsed: unhandled exception during heartbeat processing.");
+                _serviceLog?.Error(ex, "SetupJobs: unhandled exception during initial management hub connection setup.");
             }
         }
 
-        private async void _frequentTimer_Elapsed(object sender, System.Timers.ElapsedEventArgs e)
+        private async Task RunPeriodicJobAsync(string jobName, TimeSpan interval, Func<CancellationToken, Task> action, CancellationToken cancellationToken)
         {
-            if (Interlocked.CompareExchange(ref _isFrequentMaintenanceRunning, 1, 0) != 0)
-            {
-                _serviceLog?.Verbose("Frequent maintenance pass is still running, skipping this interval.");
-                return;
-            }
+            using var timer = new PeriodicTimer(interval);
 
             try
             {
-                // nothing else in this pass can do useful work without the data store, and until now degraded mode was
-                // only ever cleared by a user pressing reconnect in the UI
-                if (IsInDegradedMode)
+                while (await timer.WaitForNextTickAsync(cancellationToken))
                 {
-                    var reconnection = await AttemptDataStoreReconnection();
-
-                    if (!reconnection.IsSuccess)
+                    try
                     {
-                        _serviceLog?.Warning("Data store is still unavailable, skipping this maintenance pass. {msg}", reconnection.Message);
-                        return;
+                        await action(cancellationToken);
                     }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        _serviceLog?.Error(ex, "Unhandled exception during {jobName} pass.", jobName);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // expected on shutdown
+            }
+        }
 
-                    _serviceLog?.Information("Data store reconnected, resuming normal processing.");
+        private async Task RunHeartbeatPassAsync(CancellationToken cancellationToken)
+        {
+            await EnsureMgmtHubConnection();
+
+            if (Environment.GetEnvironmentVariable("CERTIFY_GENERATE_DEMO_ITEMS") == "true"
+                && Environment.GetEnvironmentVariable("CERTIFY_GENERATE_DEMO_ITEM_UPDATES") == "true")
+            {
+                await RandomlyUpdateDemoItems();
+            }
+        }
+
+        private async Task RunFrequentMaintenancePassAsync(CancellationToken cancellationToken)
+        {
+            // nothing else in this pass can do useful work without the data store, and until now degraded mode was
+            // only ever cleared by a user pressing reconnect in the UI
+            if (IsInDegradedMode)
+            {
+                var reconnection = await AttemptDataStoreReconnection();
+
+                if (!reconnection.IsSuccess)
+                {
+                    _serviceLog?.Warning("Data store is still unavailable, skipping this maintenance pass. {msg}", reconnection.Message);
+                    return;
                 }
 
-                // perform frequent tasks such as checking for due renewals
-                await PerformRenewalTasks(CancellationToken.None);
-
-                // process external subscription polls, pending deployments, and queued push notifications
-                await PerformSubscriptionTasks(CancellationToken.None);
-
-                // perform managhed challenge cleanup tasks (if any)
-                _ = PerformManagedChallengeCleanup();
-
-                CleanupStaleChallengeResponses();
+                _serviceLog?.Information("Data store reconnected, resuming normal processing.");
             }
-            catch (Exception ex)
-            {
-                _serviceLog?.Error(ex, "_frequentTimer_Elapsed: unhandled exception during frequent maintenance tasks.");
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _isFrequentMaintenanceRunning, 0);
-            }
+
+            // perform frequent tasks such as checking for due renewals
+            await PerformRenewalTasks(cancellationToken);
+
+            // process external subscription polls, pending deployments, and queued push notifications
+            await PerformSubscriptionTasks(cancellationToken);
+
+            // perform managed challenge cleanup tasks (if any)
+            _ = PerformManagedChallengeCleanup();
+
+            CleanupStaleChallengeResponses();
         }
 
         // Add periodic cleanup for stale challenges
@@ -775,6 +726,39 @@ namespace Certify.Management
 
         private void Cleanup()
         {
+            try
+            {
+                _backgroundJobsCts?.Cancel();
+                _backgroundJobsCts?.Dispose();
+                _backgroundJobsCts = null;
+            }
+            catch
+            {
+                // best effort
+            }
+
+            if (_managementServerClient is IDisposable disposableClient)
+            {
+                try
+                {
+                    disposableClient.Dispose();
+                }
+                catch
+                {
+                    // best effort
+                }
+            }
+
+            try
+            {
+                _httpChallengeProcess?.Dispose();
+                _httpChallengeProcess = null;
+            }
+            catch
+            {
+                // best effort
+            }
+
             ManagedCertificateLog.DisposeLoggers();
             _hubApiHttpClient?.Dispose();
             _hubApiClientLock.Dispose();

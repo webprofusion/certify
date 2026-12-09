@@ -101,13 +101,22 @@ namespace Certify.Server.Hub.Api.Services.Acme
                     if (!result.IsSuccess)
                     {
                         logger.LogWarning("Failed to remove temporary managed certificate {ManagedCertificateId} for ACME order {OrderId}: {Message}", order.ManagedCertificateId, order.Id, result.Message);
-                        return;
+
+                        // Keep retrying briefly for transient instance errors, but drop orders well past expiry
+                        // (e.g. item already deleted or instance permanently removed) so they do not retry forever.
+                        if (order.Expires > DateTime.UtcNow.AddHours(-1))
+                        {
+                            return;
+                        }
                     }
                 }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex, "Failed to remove temporary managed certificate {ManagedCertificateId} for ACME order {OrderId}", order.ManagedCertificateId, order.Id);
-                    return;
+                    if (order.Expires > DateTime.UtcNow.AddHours(-1))
+                    {
+                        return;
+                    }
                 }
             }
 
@@ -290,7 +299,7 @@ namespace Certify.Server.Hub.Api.Services.Acme
 
             try
             {
-                await mgmtApi.PerformManagedCertificateRequestAndWait(task.HubInstanceId, task.ManagedCertificateId, PrincipalAccess.SystemAuthContext);
+                await mgmtApi.PerformManagedCertificateRequestAndWait(task.HubInstanceId, task.ManagedCertificateId, PrincipalAccess.SystemAuthContext, cancellationToken);
 
                 var itemStatus = await mgmtApi.GetManagedCertificate(task.HubInstanceId, task.ManagedCertificateId, PrincipalAccess.SystemAuthContext);
                 var orderDetails = await configService.GetAcmeOrder(task.OrderId);
@@ -395,7 +404,7 @@ namespace Certify.Server.Hub.Api.Services.Acme
                 managedCert.RequestConfig.CustomCSR = FormatCsrPem(task.Csr);
                 await mgmtApi.UpdateManagedCertificate(hubInstanceId, managedCert, PrincipalAccess.SystemAuthContext);
 
-                await mgmtApi.PerformManagedCertificateRequestAndWait(hubInstanceId, managedCertId, PrincipalAccess.SystemAuthContext);
+                await mgmtApi.PerformManagedCertificateRequestAndWait(hubInstanceId, managedCertId, PrincipalAccess.SystemAuthContext, cancellationToken);
 
                 managedCert = await mgmtApi.GetManagedCertificate(hubInstanceId, managedCertId, PrincipalAccess.SystemAuthContext);
 
