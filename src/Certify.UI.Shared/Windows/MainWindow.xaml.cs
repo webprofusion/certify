@@ -306,6 +306,12 @@ namespace Certify.UI.Windows
                 return;
             }
 
+            if (_appViewModel.ServiceVersionWarning != null)
+            {
+                _appViewModel.SystemDiagnosticWarning = _appViewModel.ServiceVersionWarning;
+                MessageBox.Show(Application.Current.MainWindow, _appViewModel.ServiceVersionWarning, ConfigResources.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
             // init telemetry if enabled
             InitTelemetry();
 

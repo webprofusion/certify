@@ -84,21 +84,21 @@ if (($installedVersion -and -not $updateVersionIsCurrent -and $updateDateIsStabl
     # if checksum matches, proceed with update install
     if ($downloadHash.Hash -eq $updateInfo.message.sha256) {
     
-        # Close the UI window if currently open
-        Get-Process | Where-Object { $_.ProcessName -eq 'Certify.UI' } | Foreach-Object { $_.CloseMainWindow() | Out-Null } | stop-process –force
-
-        # Stop the background service (name varies by version)
-        Get-Service -Name "Certify Management Agent","Certify.Service" -ErrorAction SilentlyContinue | Where-Object { $_.status –eq 'Running' } | Stop-Service
-
-        # Run installer
-        Start-Process -Wait -FilePath $setupFile -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+        # Run installer, which stops the background service and closes the app itself
+        $setup = Start-Process -Wait -PassThru -FilePath $setupFile -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
 
         # cleanup
         Remove-Item -Path $setupFile
         Remove-Item -Path $randomTempFolder
 
-        Write-Output "$scriptName : Update completed for v${updateVersionString}"
-        Write-EventLog –LogName "Application" –Source $eventLogAppName –EntryType Information –EventID 1 –Message "Update completed for v${updateVersionString}" -ErrorAction SilentlyContinue
+        if ($setup.ExitCode -eq 0) {
+            Write-Output "$scriptName : Update completed for v${updateVersionString}"
+            Write-EventLog –LogName "Application" –Source $eventLogAppName –EntryType Information –EventID 1 –Message "Update completed for v${updateVersionString}" -ErrorAction SilentlyContinue
+        }
+        else {
+            Write-EventLog –LogName "Application" –Source $eventLogAppName –EntryType Error –EventID 1 –Message "Update to v${updateVersionString} failed, setup exit code $($setup.ExitCode)" -ErrorAction SilentlyContinue
+            Write-Error "$scriptName : Update to v${updateVersionString} failed, setup exit code $($setup.ExitCode)"
+        }
 
     }
     else {

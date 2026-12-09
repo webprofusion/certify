@@ -249,6 +249,8 @@ namespace Certify.UI.ViewModel
         /// <returns></returns>
         public async Task<bool> CheckServiceAvailable(ICertifyClient client)
         {
+            ServiceVersionWarning = null;
+
             string version = null;
             try
             {
@@ -276,16 +278,24 @@ namespace Certify.UI.ViewModel
                 {
                     throw new Exception($"Mismatched service version ({v}). Please ensure the old version of the app has been fully uninstalled, then re-install the latest version.");
                 }
-                else
+
+                // the service is installed together with the app, so a different version means an update did not complete
+                if (v != assemblyVersion)
                 {
-                    return IsServiceAvailable;
+                    ServiceVersionWarning = $"The Certify background service is version {v} but this app is version {assemblyVersion}. "
+                        + "An update may not have completed. Close this app and run the latest installer again so both are updated together.";
+
+                    Log?.Warning(ServiceVersionWarning);
                 }
             }
-            else
-            {
-                return IsServiceAvailable;
-            }
+
+            return IsServiceAvailable;
         }
+
+        /// <summary>
+        /// Set when the service is not the same version as the app, otherwise null
+        /// </summary>
+        public string ServiceVersionWarning { get; private set; }
 
         /// <summary>
         /// Present service connection chooser UI
