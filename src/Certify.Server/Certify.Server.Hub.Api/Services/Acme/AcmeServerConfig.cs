@@ -44,6 +44,14 @@ namespace Certify.Server.Hub.Api.Services.Acme
         public static readonly TimeSpan NonceMaxAge = TimeSpan.FromHours(1);
 
         /// <summary>
+        /// Upper bound on active replay nonces kept in memory so an unauthenticated new-nonce flood cannot grow memory unboundedly.
+        /// </summary>
+        internal const int MaxActiveNonces = 10_000;
+
+        private static readonly TimeSpan NonceSweepInterval = TimeSpan.FromMinutes(1);
+        private static long _lastNonceSweepUtcTicks;
+
+        /// <summary>
         /// How stale a recorded last-used time has to be before it is written again. Last use is reported to an
         /// operator, so minute granularity is enough and order polling does not turn into a write per request.
         /// </summary>
@@ -431,14 +439,35 @@ namespace Certify.Server.Hub.Api.Services.Acme
         /// </summary>
         public Task StoreAcmeNonce(string nonce, DateTime issuedAt)
         {
-            _nonces[nonce] = issuedAt;
+            var now = DateTime.UtcNow;
+            var needsSweep = _nonces.Count >= MaxActiveNonces
+                || now.Ticks - Interlocked.Read(ref _lastNonceSweepUtcTicks) >= NonceSweepInterval.Ticks;
 
-            // opportunistically drop expired nonces so the cache does not grow unbounded
-            var cutoff = DateTime.UtcNow - NonceMaxAge;
-            foreach (var expired in _nonces.Where(n => n.Value <= cutoff).Select(n => n.Key).ToList())
+            if (needsSweep)
             {
-                _nonces.TryRemove(expired, out _);
+                Interlocked.Exchange(ref _lastNonceSweepUtcTicks, now.Ticks);
+                var cutoff = now - NonceMaxAge;
+
+                foreach (var kvp in _nonces)
+                {
+                    if (kvp.Value <= cutoff)
+                    {
+                        _nonces.TryRemove(kvp.Key, out _);
+                    }
+                }
+
+                // If still at capacity under flood, evict oldest entries to enforce the cap.
+                if (_nonces.Count >= MaxActiveNonces)
+                {
+                    var excess = _nonces.Count - MaxActiveNonces + 1;
+                    foreach (var oldest in _nonces.OrderBy(n => n.Value).Take(excess).Select(n => n.Key).ToList())
+                    {
+                        _nonces.TryRemove(oldest, out _);
+                    }
+                }
             }
+
+            _nonces[nonce] = issuedAt;
 
             return Task.CompletedTask;
         }

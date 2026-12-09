@@ -153,15 +153,19 @@ namespace Certify.Core.Management.Challenges
 
                     _autoCloseTimer = new Timer((object stateInfo) =>
                     {
-                        Log("Checking for auto close.");
-                        var time = _lastRequestTime - DateTimeOffset.UtcNow;
-                        if (Math.Abs(time.TotalSeconds) > _autoCloseSeconds || !IsRunning)
+                        try
                         {
-                            Log("No requests recently, stopping server.");
-                            Stop();
-
-                            _autoCloseTimer.Dispose();
-                            _autoCloseTimer = null;
+                            Log("Checking for auto close.");
+                            var time = _lastRequestTime - DateTimeOffset.UtcNow;
+                            if (Math.Abs(time.TotalSeconds) > _autoCloseSeconds || !IsRunning)
+                            {
+                                Log("No requests recently, stopping server.");
+                                Stop();
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Log($"Error in auto-close timer: {ex.Message}");
                         }
                     }, null, 1000 * 10, 1000 * 10);
 
@@ -247,7 +251,7 @@ namespace Certify.Core.Management.Challenges
                                     Log($"Key {key} not found: Refreshing challenges.. {apiUrl}");
                                 }
 
-                                var response = await _apiClient.GetAsync(apiUrl);
+                                using var response = await _apiClient.GetAsync(apiUrl);
                                 if (response.IsSuccessStatusCode)
                                 {
                                     var json = await response.Content.ReadAsStringAsync();
@@ -322,25 +326,41 @@ namespace Certify.Core.Management.Challenges
                 catch (ObjectDisposedException)
                 {
                     // object disposed exception is normal when stopping the server
+                    if (!_isActive)
+                    {
+                        return;
+                    }
                 }
                 catch (System.Net.ProtocolViolationException exp)
                 {
                     Log($"Error communicating with client: {exp}");
                     // this happens when the client closes the connection after receiving the headers, like curl -I
                 }
+                catch (HttpListenerException exp) when (_isActive && _httpListener?.IsListening == true)
+                {
+                    // transient client disconnect or network reset during response write should not terminate the listener
+                    Log($"Transient HTTP listener error while serving client: {exp.Message}");
+                }
+                catch (IOException exp) when (_isActive && _httpListener?.IsListening == true)
+                {
+                    Log($"Transient I/O error while serving client: {exp.Message}");
+                }
                 catch (Exception exp)
                 {
-                    if (exp.Message.Contains("thread exit"))
+                    if (!_isActive || exp.Message.Contains("thread exit"))
                     {
-                        // this is a normal exception when stopping the server
-                    }
-                    else
-                    {
-                        Log($"Error in http challenge server: {exp}");
+                        // normal exception when stopping the server
+                        Stop();
+                        return;
                     }
 
-                    Stop();
-                    return;
+                    Log($"Error in http challenge server: {exp}");
+
+                    if (_httpListener == null || !_httpListener.IsListening)
+                    {
+                        Stop();
+                        return;
+                    }
                 }
 
                 if (_maxServiceLookups <= 0)
@@ -431,6 +451,10 @@ namespace Certify.Core.Management.Challenges
                     }
 
                     _apiClient?.Dispose();
+
+                    var timer = _autoCloseTimer;
+                    _autoCloseTimer = null;
+                    timer?.Dispose();
                 }
                 finally
                 {

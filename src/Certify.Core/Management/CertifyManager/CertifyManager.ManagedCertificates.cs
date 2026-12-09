@@ -1378,6 +1378,8 @@ namespace Certify.Management
 
         /* http challenge response controls */
 
+        private readonly System.Threading.SemaphoreSlim _httpChallengeServerSync = new(1, 1);
+
         /// <summary>
         /// process information for temporary http challenge response service
         /// </summary>
@@ -1395,41 +1397,41 @@ namespace Certify.Management
         /// <returns></returns>
         private async Task<bool> IsHttpChallengeProcessStarted(bool allowRetry = false)
         {
-            if (_httpChallengeServerClient != null)
-            {
-                var testUrl = $"http://127.0.0.1:{_httpChallengePort}/.well-known/acme-challenge/{_httpChallengeCheckKey}";
-
-                try
-                {
-                    var attempts = 3;
-                    while (attempts > 0)
-                    {
-                        var response = await _httpChallengeServerClient.GetAsync(testUrl);
-                        if (response.IsSuccessStatusCode)
-                        {
-                            var status = await _httpChallengeServerClient.GetStringAsync(testUrl);
-
-                            if (status == "OK")
-                            {
-                                return true;
-                            }
-                        }
-
-                        attempts--;
-                        await Task.Delay(1000);
-                    }
-
-                    return false;
-                }
-                catch
-                {
-                    return false;
-                }
-            }
-            else
+            if (_httpChallengeServerClient == null)
             {
                 return false;
             }
+
+            var testUrl = $"http://127.0.0.1:{_httpChallengePort}/.well-known/acme-challenge/{_httpChallengeCheckKey}";
+            var attempts = allowRetry ? 3 : 1;
+
+            for (var i = 0; i < attempts; i++)
+            {
+                try
+                {
+                    using var response = await _httpChallengeServerClient.GetAsync(testUrl);
+                    if (response.IsSuccessStatusCode)
+                    {
+                        var status = await response.Content.ReadAsStringAsync();
+
+                        if (status == "OK")
+                        {
+                            return true;
+                        }
+                    }
+                }
+                catch
+                {
+                    // server may still be starting up
+                }
+
+                if (i + 1 < attempts)
+                {
+                    await Task.Delay(1000);
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -1438,8 +1440,15 @@ namespace Certify.Management
         /// <returns></returns>
         private async Task<bool> StartHttpChallengeServer()
         {
-            if (!await IsHttpChallengeProcessStarted(true))
+            await _httpChallengeServerSync.WaitAsync();
+            try
             {
+                if (await IsHttpChallengeProcessStarted(allowRetry: false))
+                {
+                    // already running and healthy, reuse it instead of terminating an active challenge server
+                    return true;
+                }
+
                 _tc?.TrackEvent("ChallengeResponse_HttpChallengeServer_Start");
 
                 var isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
@@ -1455,22 +1464,23 @@ namespace Certify.Management
                 if (!File.Exists(cliPath))
                 {
                     _serviceLog?.Error($"Http Challenge Server process not found at {cliPath}");
-                    _httpChallengeProcess = null;
+                    DisposeHttpChallengeProcessLocked();
                     return false;
                 }
 
+                // Do not redirect stdout/stderr when we are not draining them; otherwise the child process
+                // deadlocks once it fills the OS pipe buffer.
                 _httpChallengeProcessInfo = new ProcessStartInfo(cliPath, $"httpchallenge keys={_httpChallengeControlKey},{_httpChallengeCheckKey}")
                 {
-                    RedirectStandardInput = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
                     UseShellExecute = false,
-                    CreateNoWindow = false,
+                    CreateNoWindow = true,
                     WorkingDirectory = AppContext.BaseDirectory
                 };
 
                 try
                 {
+                    DisposeHttpChallengeProcessLocked();
+
                     _httpChallengeProcess = new Process
                     {
                         StartInfo = _httpChallengeProcessInfo
@@ -1481,7 +1491,7 @@ namespace Certify.Management
                 catch (Exception exp)
                 {
                     // failed to start process
-                    _httpChallengeProcess = null;
+                    DisposeHttpChallengeProcessLocked();
 
                     _serviceLog?.Error($"Http Challenge Server process failed to start {cliPath} {exp}");
                     return false;
@@ -1489,16 +1499,16 @@ namespace Certify.Management
 
                 if (_httpChallengeServerClient == null)
                 {
-                    _httpChallengeServerClient = new System.Net.Http.HttpClient();
+                    _httpChallengeServerClient = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) };
                     _httpChallengeServerClient.DefaultRequestHeaders.Add("User-Agent", Util.GetUserAgent() + " CertifyManager");
                 }
 
-                var started = await IsHttpChallengeProcessStarted(true);
+                var started = await IsHttpChallengeProcessStarted(allowRetry: true);
 
                 if (!started)
                 {
                     _serviceLog?.Error("Http Challenge Server process failed to start or respond within timeout period.");
-
+                    TerminateHttpChallengeProcessLocked();
                     return false;
                 }
                 else
@@ -1507,10 +1517,9 @@ namespace Certify.Management
                     return true;
                 }
             }
-            else
+            finally
             {
-                await StopHttpChallengeServer();
-                return false;
+                _httpChallengeServerSync.Release();
             }
         }
 
@@ -1520,29 +1529,74 @@ namespace Certify.Management
         /// <returns></returns>
         private async Task StopHttpChallengeServer()
         {
-            if (_httpChallengeServerClient == null)
+            await _httpChallengeServerSync.WaitAsync();
+            try
+            {
+                var stoppedGracefully = false;
+
+                if (_httpChallengeServerClient != null)
+                {
+                    try
+                    {
+                        using var response = await _httpChallengeServerClient.GetAsync($"http://127.0.0.1:{_httpChallengePort}/.well-known/acme-challenge/{_httpChallengeControlKey}");
+                        stoppedGracefully = response.IsSuccessStatusCode;
+                    }
+                    catch
+                    {
+                        // fall through to process termination fallback if still alive
+                    }
+                }
+
+                if (!stoppedGracefully)
+                {
+                    TerminateHttpChallengeProcessLocked();
+                }
+                else
+                {
+                    DisposeHttpChallengeProcessLocked();
+                }
+            }
+            finally
+            {
+                _httpChallengeServerSync.Release();
+            }
+        }
+
+        private void TerminateHttpChallengeProcessLocked()
+        {
+            var process = _httpChallengeProcess;
+            _httpChallengeProcess = null;
+
+            if (process == null)
             {
                 return;
             }
 
             try
             {
-                var response = await _httpChallengeServerClient.GetAsync($"http://127.0.0.1:{_httpChallengePort}/.well-known/acme-challenge/{_httpChallengeControlKey}");
-                if (response.IsSuccessStatusCode)
+                if (!process.HasExited)
                 {
-                    return;
-                }
-                else
-                {
-                    if (_httpChallengeProcess?.HasExited == false)
-                    {
-                        _httpChallengeProcess.CloseMainWindow();
-                    }
+                    process.Kill(entireProcessTree: true);
                 }
             }
             catch
             {
-                // ignored
+                // process may have exited between check and Kill
+            }
+            finally
+            {
+                try { process.Dispose(); } catch { }
+            }
+        }
+
+        private void DisposeHttpChallengeProcessLocked()
+        {
+            var process = _httpChallengeProcess;
+            _httpChallengeProcess = null;
+
+            if (process != null)
+            {
+                try { process.Dispose(); } catch { }
             }
         }
     }

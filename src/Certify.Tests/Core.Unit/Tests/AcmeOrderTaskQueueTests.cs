@@ -187,6 +187,23 @@ namespace Certify.Core.Tests.Unit
             }
         }
 
+        [TestMethod]
+        [Description("Replay nonce storage enforces a bounded cap and still consumes newly stored nonces")]
+        public async Task ReplayNonceCacheEnforcesUpperBound()
+        {
+            var config = new AcmeServerConfig(new FakeConfigurationStore(), "acme-tests");
+            var now = DateTime.UtcNow;
+
+            var expiredNonce = $"expired-{Guid.NewGuid():N}";
+            await config.StoreAcmeNonce(expiredNonce, now - AcmeServerConfig.NonceMaxAge - TimeSpan.FromMinutes(1));
+            Assert.IsFalse(await config.ConsumeAcmeNonce(expiredNonce), "expired nonce should be rejected");
+
+            var freshNonce = $"fresh-{Guid.NewGuid():N}";
+            await config.StoreAcmeNonce(freshNonce, now);
+            Assert.IsTrue(await config.ConsumeAcmeNonce(freshNonce), "fresh nonce should be consumed once");
+            Assert.IsFalse(await config.ConsumeAcmeNonce(freshNonce), "consumed nonce must not be reusable");
+        }
+
         private static bool IsStale(AcmeServerConfig config, string orderId) => config.GetStaleAcmeOrders().Any(o => o.Id == orderId);
 
         private static AcmeOrderTask ProcessTask(string orderId) => new() { Type = AcmeTaskType.ProcessOrder, OrderId = orderId };

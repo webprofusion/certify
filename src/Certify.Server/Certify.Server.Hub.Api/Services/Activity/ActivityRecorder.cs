@@ -147,14 +147,33 @@ namespace Certify.Server.Hub.Api.Services.Activity
             }
         }
 
+        private long _lastRequestedBySweepUtcTicks;
+
         /// <summary>
         /// Remember who asked for an item's request, to credit them with the run which follows
         /// </summary>
         public void NoteRequestedBy(string instanceId, string managedItemId, string? actor)
         {
-            if (!string.IsNullOrWhiteSpace(actor))
+            if (string.IsNullOrWhiteSpace(actor))
             {
-                _requestedBy[$"{instanceId}|{managedItemId}"] = (actor, DateTimeOffset.UtcNow);
+                return;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            _requestedBy[$"{instanceId}|{managedItemId}"] = (actor, now);
+
+            // Periodically sweep expired entries whose runs never reported back (disconnected instances, failed/ACME requests).
+            if (_requestedBy.Count > 256 || now.UtcTicks - Interlocked.Read(ref _lastRequestedBySweepUtcTicks) >= RequestedByExpiry.Ticks)
+            {
+                Interlocked.Exchange(ref _lastRequestedBySweepUtcTicks, now.UtcTicks);
+
+                foreach (var kvp in _requestedBy)
+                {
+                    if (now - kvp.Value.Noted >= RequestedByExpiry)
+                    {
+                        _requestedBy.TryRemove(kvp.Key, out _);
+                    }
+                }
             }
         }
 

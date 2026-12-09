@@ -676,13 +676,17 @@ namespace Certify.Management
             }
         }
 
+        private static readonly TimeSpan ManagedChallengeCleanupMaxAge = TimeSpan.FromHours(24);
+
         public async Task PerformManagedChallengeCleanup(string managedCertId = null)
         {
             try
             {
+                var expiryCutoff = DateTimeOffset.UtcNow - ManagedChallengeCleanupMaxAge;
+
                 if (managedCertId != null)
                 {
-                    // Process items one by one and keep failed cleanup entries for retry
+                    // Process items one by one and keep failed cleanup entries for bounded retry
                     foreach (var kvp in _managedChallengesPendingCleanup)
                     {
                         if (kvp.Value.Request.ManagedCertId == managedCertId &&
@@ -691,8 +695,13 @@ namespace Certify.Management
                             try
                             {
                                 var result = await CleanupManagedChallengeRequest(kvp.Value);
-                                if (result.IsSuccess)
+                                if (result.IsSuccess || kvp.Value.Request.DateTimePerformed < expiryCutoff)
                                 {
+                                    if (!result.IsSuccess)
+                                    {
+                                        _serviceLog?.Warning("Dropping pending managed challenge cleanup for {key} after {hours}h of failed retries: {msg}", kvp.Key, ManagedChallengeCleanupMaxAge.TotalHours, result.Message);
+                                    }
+
                                     _managedChallengesPendingCleanup.TryRemove(kvp.Key, out _);
                                 }
                             }
@@ -714,8 +723,13 @@ namespace Certify.Management
                             try
                             {
                                 var result = await CleanupManagedChallengeRequest(kvp.Value);
-                                if (result.IsSuccess)
+                                if (result.IsSuccess || kvp.Value.Request.DateTimePerformed < expiryCutoff)
                                 {
+                                    if (!result.IsSuccess)
+                                    {
+                                        _serviceLog?.Warning("Dropping pending managed challenge cleanup for {key} after {hours}h of failed retries: {msg}", kvp.Key, ManagedChallengeCleanupMaxAge.TotalHours, result.Message);
+                                    }
+
                                     _managedChallengesPendingCleanup.TryRemove(kvp.Key, out _);
                                 }
                             }

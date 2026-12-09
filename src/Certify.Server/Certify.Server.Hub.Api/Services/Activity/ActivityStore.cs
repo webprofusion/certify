@@ -27,7 +27,7 @@ namespace Certify.Server.Hub.Api.Services.Activity
         private readonly string _connectionString;
         private readonly SemaphoreSlim _writeLock = new(1, 1);
         private readonly ILogger<ActivityStore>? _logger;
-        private bool _isInitialised;
+        private volatile bool _isInitialised;
 
         /// <summary>
         /// Create a store using the database file at the given path

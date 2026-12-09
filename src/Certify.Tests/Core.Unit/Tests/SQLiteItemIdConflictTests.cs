@@ -94,5 +94,37 @@ namespace Certify.Core.Tests.Unit
             Assert.AreEqual("second", (await _configStore.Get<Role>(nameof(Role), "test_role")).Description);
             Assert.AreEqual("second", (await _itemStore.GetById("test_item")).Name);
         }
+
+        [TestMethod]
+        public async Task ConcurrentReadsWritesAndMaintenance_CompleteWithoutBusyErrors()
+        {
+            await _itemStore.Update(new ManagedCertificate { Id = "item-1", Name = "Item 1" });
+            await _credentialStore.Update(new StoredCredential
+            {
+                StorageKey = "cred-1",
+                Title = "Cred 1",
+                ProviderType = StandardAuthTypes.STANDARD_AUTH_PASSWORD,
+                Secret = "secret-value"
+            });
+
+            var tasks = new Task[]
+            {
+                _itemStore.PerformMaintenance(),
+                _itemStore.Find(ManagedCertificateFilter.ALL),
+                _itemStore.GetById("item-1"),
+                _credentialStore.GetCredentials(),
+                _credentialStore.GetUnlockedCredential("cred-1"),
+                _itemStore.Update(new ManagedCertificate { Id = "item-2", Name = "Item 2" })
+            };
+
+            await Task.WhenAll(tasks);
+
+            var all = await _itemStore.Find(ManagedCertificateFilter.ALL);
+            Assert.AreEqual(2, all.Count);
+
+            await _itemStore.DeleteAll();
+            Assert.AreEqual(0, (await _itemStore.Find(ManagedCertificateFilter.ALL)).Count);
+            Assert.AreEqual(1, (await _credentialStore.GetCredentials()).Count, "DeleteAll on items must not remove credentials.");
+        }
     }
 }

@@ -522,6 +522,8 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             ApplyCachedItemChange(instanceId, managedCertificate.Id, managedCertificate);
         }
 
+        private const int MaxTrackedItemChangesPerInstance = 1000;
+
         /// <summary>
         /// Change one item of an instance's cached item list, by replacing the list with a changed copy. Requests read the
         /// list while item notifications change it, so a list is never changed once it is cached and a reader carries on
@@ -544,6 +546,17 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
                 }
 
                 changes[itemId] = (_itemChangeSequence, item);
+
+                // Bound per-instance change tracking so instances that only send single-item updates (e.g. transient
+                // Managed ACME items) cannot accumulate historical entries indefinitely between full refreshes.
+                if (changes.Count > MaxTrackedItemChangesPerInstance)
+                {
+                    var excess = changes.Count - MaxTrackedItemChangesPerInstance;
+                    foreach (var oldestKey in changes.OrderBy(c => c.Value.Sequence).Take(excess).Select(c => c.Key).ToList())
+                    {
+                        changes.Remove(oldestKey);
+                    }
+                }
 
                 if (_managedInstanceItems.TryGetValue(instanceId, out var instance) && instance.Items != null)
                 {

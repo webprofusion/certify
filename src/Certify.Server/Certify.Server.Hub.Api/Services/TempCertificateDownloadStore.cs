@@ -282,13 +282,16 @@ namespace Certify.Server.Hub.Api.Services
 
                 var keyContents = new Pkcs12SafeContents();
                 using var endEntity = certsToDispose[0];
-                if (endEntity.GetRSAPublicKey() != null)
+                using var rsaPublicKey = endEntity.GetRSAPublicKey();
+                using var ecdsaPublicKey = rsaPublicKey == null ? endEntity.GetECDsaPublicKey() : null;
+
+                if (rsaPublicKey != null)
                 {
                     using var rsa = RSA.Create();
                     rsa.ImportFromPem(keyPem);
                     keyContents.AddShroudedKey(rsa, passphrase, pbe);
                 }
-                else if (endEntity.GetECDsaPublicKey() != null)
+                else if (ecdsaPublicKey != null)
                 {
                     using var ecdsa = ECDsa.Create();
                     ecdsa.ImportFromPem(keyPem);
