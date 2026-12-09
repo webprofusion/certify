@@ -60,14 +60,14 @@
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="MedallionShell" Version="1.6.2" />
-        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
-        <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+        <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
         <PackageReference Include="Microsoft.Web.Administration" Version="11.1.0" />
         <PackageReference Include="Moq" Version="4.21.0" />
         <PackageReference Include="MSTest.TestAdapter" Version="4.5.3" />
         <PackageReference Include="MSTest.TestFramework" Version="4.5.3" />
         <PackageReference Include="Polly" Version="8.9.1" />
-        <PackageReference Include="Npgsql" Version="10.0.3" />
+        <PackageReference Include="Npgsql" Version="10.0.4" />
         <PackageReference Include="Testcontainers" Version="4.17.0" />
         <PackageReference Include="Testcontainers.MsSql" Version="4.17.0" />
         <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />

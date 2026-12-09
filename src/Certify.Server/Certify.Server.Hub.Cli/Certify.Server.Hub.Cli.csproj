@@ -16,8 +16,8 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="System.CommandLine" Version="3.0.0" />
-        <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+        <PackageReference Include="System.CommandLine" Version="3.0.1" />
+        <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
     </ItemGroup>
 
     <ItemGroup>
