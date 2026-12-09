@@ -1047,17 +1047,28 @@ namespace Certify.Server.Hub.Api.Services
                     detail: string.IsNullOrWhiteSpace(taskName) ? null : $"Task \"{taskName}\"");
             }
 
-            var result = await PerformInstanceCommandTaskWithResult<ICollection<ActionStep>>(instanceId, args, ManagementHubCommands.ExecuteDeploymentTask);
+            var result = await QueryInstance<ICollection<ActionStep>>(instanceId, args, ManagementHubCommands.ExecuteDeploymentTask);
 
-            // a deployment task may take more time to execute than the SignalR/messaging timeout
-            if (result != null)
+            if (result.Value != null)
             {
-                return result;
+                return result.Value;
             }
-            else
+
+            if (result.Outcome is InstanceQueryOutcome.InstanceNotRegistered or InstanceQueryOutcome.InstanceNotConnected)
             {
-                return new List<ActionStep> { new ActionStep("Task Still Running", "The deployment task is still running and took longer than the default wait time. Check logs for task status.", hasError: false) };
+                // the instance was never sent the task, so there is no run to wait for
+                return new List<ActionStep> { new ActionStep("Task Not Run", result.Message ?? "The instance could not be reached to run the task.", hasError: true) };
             }
+
+            // a deployment task may take more time to execute than the hub waits for a reply. The task carries on, and
+            // the instance stores its outcome against the task, so the caller is told it has not finished yet.
+            return new List<ActionStep>
+            {
+                new ActionStep("Task Still Running", "The deployment task is still running and took longer than the default wait time. Check logs for task status.", hasError: false)
+                {
+                    Key = ActionStep.TaskStillRunningKey
+                }
+            };
         }
 
         /// <summary>
