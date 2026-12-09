@@ -1,40 +1,14 @@
 ﻿using System.Runtime.InteropServices;
-using Certify.Models;
 using Certify.Server.Core;
 
-// Last-resort diagnostics: if any exception ever escapes to this point the process is about to be
-// terminated by the runtime, so log full exception details before that happens. Without this, a crash
-// only shows up as a generic "unhandled exception" Application Error in the Windows Event Log with no
-// further detail.
-AppDomain.CurrentDomain.UnhandledException += (s, e) =>
-{
-    try
-    {
-        var logPath = EnvironmentUtil.EnsuredAppDataPath("logs");
-        System.IO.File.AppendAllText(System.IO.Path.Combine(logPath, "unhandled_exceptions.log"), $"{DateTime.Now}: IsTerminating={e.IsTerminating} : {e.ExceptionObject}\r\n");
-    }
-    catch
-    {
-        // best effort only, never throw from within the handler itself
-    }
-};
-
-TaskScheduler.UnobservedTaskException += (s, e) =>
-{
-    try
-    {
-        var logPath = EnvironmentUtil.EnsuredAppDataPath("logs");
-        System.IO.File.AppendAllText(System.IO.Path.Combine(logPath, "unhandled_exceptions.log"), $"{DateTime.Now}: Unobserved Task Exception : {e.Exception}\r\n");
-    }
-    catch
-    {
-        // best effort only, never throw from within the handler itself
-    }
-
-    e.SetObserved();
-};
+ServiceProcessDiagnostics.RegisterGlobalExceptionHandlers("Certify.Server.Core");
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Hosted services start in registration order, so CoreManagerStartupService is registered first:
+// CertifyManager initializes before the other hosted services and before Kestrel opens its listener,
+// while running inside the host start lifecycle so Windows SCM does not time out waiting for DB retries.
+builder.Services.AddHostedService<CoreManagerStartupService>();
 
 if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 {
@@ -99,7 +73,7 @@ foreach (var msg in endpointLog)
 
 await startup.ConfigureServices(builder.Services);
 
-var app = builder.Build();
+await using var app = builder.Build();
 
 app.MapDefaultEndpoints();
 

@@ -19,109 +19,13 @@ using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Primitives;
 using Scalar.AspNetCore;
 using Serilog;
 
+ServiceProcessDiagnostics.RegisterGlobalExceptionHandlers("Certify.Server.HubService");
+
 List<ActionStep> _systemStatusItems = [];
 void AddSystemStatusItem(string systemStatusCategory, string systemStatusKey, string title, string description, bool hasError = false, bool hasWarning = false) => _systemStatusItems.Add(new ActionStep(systemStatusKey, systemStatusCategory, title, description, hasError, hasWarning));
-
-List<IDisposable> _kestrelCertificateWatchers = [];
-IDisposable? _kestrelCertificateConfigReloadRegistration = null;
-
-void ConfigureKestrelCertificateReloadWatchers(IConfiguration configuration, string configPath, string contentRootPath)
-{
-    // .Net should refresh certificates used by Kestrel when the certificate file changes
-    // but currently it only detects settings file changes
-
-    /*    
-        •	Watches Kestrel certificate files referenced from hubservice.json.
-        •	Supports both:
-        •	Kestrel:Endpoints:*:Certificate:Path
-        •	Kestrel:Certificates:*:Path
-        •	Handles changed, created, deleted, and renamed certificate files.
-        •	Debounces change events.
-        •	Touches hubservice.json to trigger the existing configuration reload path so Kestrel reloads endpoint/certificate configuration.
-        •	Refreshes watchers when hubservice.json itself reloads.
-    */
-    foreach (var watcher in _kestrelCertificateWatchers)
-    {
-        watcher.Dispose();
-    }
-
-    _kestrelCertificateWatchers.Clear();
-
-    if (!File.Exists(configPath))
-    {
-        return;
-    }
-
-    var certificatePaths = configuration
-        .GetSection("Kestrel:Endpoints")
-        .GetChildren()
-        .Select(endpoint => endpoint.GetSection("Certificate")["Path"])
-        .Concat(configuration.GetSection("Kestrel:Certificates").GetChildren().Select(certificate => certificate["Path"]))
-        .Where(path => !string.IsNullOrWhiteSpace(path))
-        .Select(path => Path.GetFullPath(Environment.ExpandEnvironmentVariables(path!), contentRootPath))
-        .Distinct(StringComparer.OrdinalIgnoreCase);
-
-    foreach (var certificatePath in certificatePaths)
-    {
-        var directory = Path.GetDirectoryName(certificatePath);
-        var fileName = Path.GetFileName(certificatePath);
-
-        if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(fileName) || !Directory.Exists(directory))
-        {
-            AddSystemStatusItem(
-                SystemStatusCategories.HUB_API,
-                $"kestrel-cert-watch-{certificatePath}",
-                title: "Kestrel HTTPS Certificate Watch",
-                description: $"Certificate file watcher not configured because path directory does not exist: {certificatePath}",
-                hasWarning: true
-            );
-
-            continue;
-        }
-
-        var reloadTimer = new Timer(_ =>
-        {
-            try
-            {
-                // attempt to "touch" the hubservice.json file time so the kestrel reloads the config
-                File.SetLastWriteTimeUtc(configPath, DateTime.UtcNow);
-            }
-            catch
-            {
-                // best effort; configuration reload will occur on the next hubservice.json change
-            }
-        });
-
-        FileSystemEventHandler onChanged = (_, _) => reloadTimer.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
-        RenamedEventHandler onRenamed = (_, _) => reloadTimer.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
-
-        var watcher = new FileSystemWatcher(directory, fileName)
-        {
-            IncludeSubdirectories = false,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime
-        };
-
-        watcher.Changed += onChanged;
-        watcher.Created += onChanged;
-        watcher.Deleted += onChanged;
-        watcher.Renamed += onRenamed;
-        watcher.EnableRaisingEvents = true;
-
-        _kestrelCertificateWatchers.Add(watcher);
-        _kestrelCertificateWatchers.Add(reloadTimer);
-
-        AddSystemStatusItem(
-            SystemStatusCategories.HUB_API,
-            $"kestrel-cert-watch-{certificatePath}",
-            title: "Kestrel HTTPS Certificate Watch",
-            description: $"Watching Kestrel HTTPS certificate file for reload: {certificatePath}"
-        );
-    }
-}
 
 var hubServiceAssembly = typeof(Certify.Server.HubService.Services.CertifyDirectHubService).Assembly;
 
@@ -180,16 +84,13 @@ if (File.Exists(hubSettings))
 var builder = WebApplication.CreateBuilder(args);
 
 // load optional config but ignore errors if it doesn't exist or is invalid, otherwise service will fail to start
+var hasHubSettingsConfig = false;
 if (File.Exists(hubSettings))
 {
     try
     {
         builder.Configuration.AddJsonFile(hubSettings, optional: true, reloadOnChange: true);
-
-        ConfigureKestrelCertificateReloadWatchers(builder.Configuration, hubSettings, builder.Environment.ContentRootPath);
-        _kestrelCertificateConfigReloadRegistration = ChangeToken.OnChange(
-            () => ((IConfiguration)builder.Configuration).GetReloadToken(),
-            () => ConfigureKestrelCertificateReloadWatchers(builder.Configuration, hubSettings, builder.Environment.ContentRootPath));
+        hasHubSettingsConfig = true;
     }
     catch (Exception ex)
     {
@@ -299,12 +200,12 @@ builder.Services.AddConfiguredOpenApiDocuments();
 
 builder.Services.AddEndpointsApiExplorer();
 
-// add an internal config store for hub api internal use (acme config etc)
+// add an internal config store for hub api internal use (acme config etc).
+// Maintenance and legacy state migration run inside HubCoreStartupService so a transient DB or legacy file error cannot crash startup.
 var acmeStore = new Certify.Datastore.SQLite.SQLiteConfigurationStore("acme-server", customDbFileName: "acme-config");
-await acmeStore.PerformMaintenance();
+builder.Services.AddSingleton(acmeStore);
 
 var acmeServerState = new AcmeServerConfig(acmeStore, "acme-server");
-await acmeServerState.MigrateSavedState();
 builder.Services.AddSingleton<AcmeServerConfig>(acmeServerState);
 builder.Services.AddAcmeServices();
 
@@ -337,9 +238,9 @@ builder.Services.AddSingleton<TempCertificateDownloadStore>();
 builder.Services.AddSingleton<ExternalSubscriberNotificationService>();
 builder.Services.AddSingleton<UserInterfaceStatusBroadcaster>();
 
-// hub activity history: activity events, request runs and status snapshots, kept in the hub's own local database
+// hub activity history: activity events, request runs and status snapshots, kept in the hub's own local database.
+// Initialized inside HubCoreStartupService (and lazily on first use) so a secondary DB issue cannot block hub startup.
 var activityStore = new Certify.Server.Hub.Api.Services.Activity.ActivityStore(Certify.Server.Hub.Api.Services.Activity.ActivityStore.GetDefaultDatabasePath());
-await activityStore.InitAsync();
 builder.Services.AddSingleton(activityStore);
 builder.Services.AddSingleton<Certify.Server.Hub.Api.Services.Activity.ActivityRecorder>();
 builder.Services.AddSingleton<Certify.Server.Hub.Api.Services.Activity.HubActivityService>();
@@ -349,11 +250,21 @@ builder.Services.AddTransient<IInstanceManagementHub, InstanceManagementHub>();
 
 builder.Services.AddTransient<IManagementServerClient, DirectManagementServerClient>();
 
+if (hasHubSettingsConfig)
+{
+    builder.Services.AddHostedService(sp => new KestrelCertificateReloadWatcher(
+        sp.GetRequiredService<IConfiguration>(),
+        hubSettings,
+        builder.Environment.ContentRootPath,
+        sp.GetRequiredService<IInstanceManagementStateProvider>(),
+        sp.GetRequiredService<ILogger<KestrelCertificateReloadWatcher>>()));
+}
+
 builder.Services.AddHostedService<ManagementWorker>();
 
 // build app and configure aspnet middleware
 
-var app = builder.Build();
+await using var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
@@ -511,11 +422,25 @@ app.Logger.LogInformation($"Server started {string.Join(";", app.Urls)}");
 var activityRecorder = app.Services.GetRequiredService<Certify.Server.Hub.Api.Services.Activity.ActivityRecorder>();
 var hubVersion = typeof(ManagementAPI).Assembly.GetName().Version?.ToString();
 
-await activityRecorder.HubLifecycleAsync(isStarting: true, hubVersion);
+try
+{
+    await activityRecorder.HubLifecycleAsync(isStarting: true, hubVersion);
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Failed to record hub startup lifecycle event.");
+}
 
 app.Lifetime.ApplicationStopping.Register(() =>
 {
-    activityRecorder.HubLifecycleAsync(isStarting: false, hubVersion).Wait(TimeSpan.FromSeconds(5));
+    try
+    {
+        activityRecorder.HubLifecycleAsync(isStarting: false, hubVersion).Wait(TimeSpan.FromSeconds(5));
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Failed to record hub shutdown lifecycle event.");
+    }
 });
 
 // break-glass administration for an operating system administrator on this machine, see LocalAdminHost
@@ -532,7 +457,17 @@ if (LocalAdminHost.IsEnabled)
 
         var localAdminHost = await LocalAdminHost.StartAsync(localAdminOperations, app.Services.GetRequiredService<ILoggerFactory>());
 
-        app.Lifetime.ApplicationStopping.Register(() => localAdminHost.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5)));
+        app.Lifetime.ApplicationStopping.Register(() =>
+        {
+            try
+            {
+                localAdminHost.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+            }
+            catch (Exception ex)
+            {
+                app.Logger.LogWarning(ex, "Failed to stop local admin channel cleanly.");
+            }
+        });
 
         AddSystemStatusItem(
             SystemStatusCategories.HUB_API,

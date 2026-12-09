@@ -92,25 +92,10 @@ namespace Certify.Server.Core
         {
             Log("Beginning service host app configuration");
 
-            var statusHubContext = app.ApplicationServices.GetRequiredService<IHubContext<Service.StatusHub>>();
-
-            if (statusHubContext == null)
-            {
-                Log("FATAL: Status Hub Not Registered as service dependency");
-            }
-
-            var certifyManager = app.ApplicationServices.GetRequiredService<ICertifyManager>() as CertifyManager;
-            if (certifyManager == null)
-            {
-                Log("FATAL: CertifyManager Not Registerd as service dependency");
-            }
-
             if (env.IsDevelopment())
             {
                 app.UseDeveloperExceptionPage();
             }
-
-            certifyManager.SetStatusReporting(new Service.StatusHubReporting(statusHubContext));
 
             if (bool.TryParse(Configuration["API:Service:UseHttps"], out var useHttps) && useHttps)
             {
@@ -276,11 +261,10 @@ namespace Certify.Server.Core
             services.AddSingleton<IClaimsTransformation, ClaimsTransformer>(c => new ClaimsTransformer(windowsAuthRequired));
         }
 
-        private async Task ConfigureCertifyManager(IServiceCollection services)
+        private Task ConfigureCertifyManager(IServiceCollection services)
         {
-            var certifyManager = new Management.CertifyManager();
-            await certifyManager.Init();
-            services.AddSingleton<Management.ICertifyManager>(certifyManager);
+            services.AddSingleton<Management.ICertifyManager, Management.CertifyManager>();
+            return Task.CompletedTask;
         }
 
         private void ConfigureNetworking(IServiceCollection services)

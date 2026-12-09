@@ -109,17 +109,22 @@ namespace Certify.Server.HubService.LocalAdmin
             try
             {
                 await app.StartAsync();
+
+                if (socketPath != null)
+                {
+                    // a standard directory already excludes everyone else, this covers a directory set by CERTIFY_HUB_ADMIN_SOCKET
+                    File.SetUnixFileMode(socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
             }
             catch
             {
-                await app.DisposeAsync();
+                try { await app.StopAsync(); } catch { }
+                try { await app.DisposeAsync(); } catch { }
+                if (socketPath != null && File.Exists(socketPath))
+                {
+                    try { File.Delete(socketPath); } catch { }
+                }
                 throw;
-            }
-
-            if (socketPath != null)
-            {
-                // a standard directory already excludes everyone else, this covers a directory set by CERTIFY_HUB_ADMIN_SOCKET
-                File.SetUnixFileMode(socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
 
             return new LocalAdminHost(app, endpointDescription, socketPath);
@@ -195,12 +200,30 @@ namespace Certify.Server.HubService.LocalAdmin
 
         public async ValueTask DisposeAsync()
         {
-            await _app.StopAsync();
-            await _app.DisposeAsync();
-
-            if (_socketPath != null && File.Exists(_socketPath))
+            try
             {
-                File.Delete(_socketPath);
+                await _app.StopAsync();
+            }
+            finally
+            {
+                try
+                {
+                    await _app.DisposeAsync();
+                }
+                finally
+                {
+                    if (_socketPath != null && File.Exists(_socketPath))
+                    {
+                        try
+                        {
+                            File.Delete(_socketPath);
+                        }
+                        catch
+                        {
+                            // best effort
+                        }
+                    }
+                }
             }
         }
     }

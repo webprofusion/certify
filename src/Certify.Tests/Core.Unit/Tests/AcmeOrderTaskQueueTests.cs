@@ -6,8 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Certify.Server.Hub.Api.Models.Acme;
 using Certify.Server.Hub.Api.Services.Acme;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace Certify.Core.Tests.Unit
 {
@@ -146,6 +148,42 @@ namespace Certify.Core.Tests.Unit
             finally
             {
                 await config.RemoveAcmeOrder(orderId);
+            }
+        }
+
+        [TestMethod]
+        [Description("An exception during a cleanup tick does not terminate the ACME background cleanup loop")]
+        public async Task CleanupLoopRecoversAfterUnhandledTickException()
+        {
+            var ticks = 0;
+            var secondTickReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var scopeFactory = new Mock<IServiceScopeFactory>();
+            scopeFactory.Setup(f => f.CreateScope()).Returns(() =>
+            {
+                if (Interlocked.Increment(ref ticks) >= 2)
+                {
+                    secondTickReached.TrySetResult();
+                }
+
+                throw new InvalidOperationException("transient scope creation failure");
+            });
+
+            using var service = new AcmeBackgroundTaskService(
+                NullLogger<AcmeBackgroundTaskService>.Instance,
+                scopeFactory.Object,
+                cleanupInterval: TimeSpan.FromMilliseconds(20));
+
+            await service.StartAsync(CancellationToken.None);
+
+            try
+            {
+                await secondTickReached.Task.WaitAsync(Timeout);
+                Assert.IsTrue(ticks >= 2, "cleanup loop should keep running after a tick throws");
+            }
+            finally
+            {
+                await service.StopAsync(CancellationToken.None);
             }
         }
 
