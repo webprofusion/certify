@@ -4,8 +4,10 @@ using Microsoft.AspNetCore.SignalR;
 namespace Certify.Server.Core
 {
     /// <summary>
-    /// Initializes <see cref="ICertifyManager"/> during host startup so the service reports as starting/running to
-    /// Windows SCM and systemd before a slow database startup retry window can hit the OS service start timeout.
+    /// Initializes <see cref="ICertifyManager"/> during host startup. On Windows the service reports as running to
+    /// the service control manager when the host starts, so a slow database startup retry window is not cut short by
+    /// the service start timeout. systemd is only told the service is ready once startup has finished, so the unit
+    /// files set TimeoutStartSec to cover it.
     /// Registered as the first hosted service so initialization completes before Kestrel starts accepting requests.
     /// </summary>
     public class CoreManagerStartupService : IHostedService

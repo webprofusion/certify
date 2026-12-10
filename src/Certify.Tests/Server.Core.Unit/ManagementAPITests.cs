@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Certify.Core.Management.Access;
 using Certify.Management;
@@ -184,8 +185,8 @@ namespace Certify.Tests.Server.Core.Unit
             stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
             stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-1");
             stateProvider
-                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
-                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) => new InstanceCommandResult
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _, CancellationToken _) => new InstanceCommandResult
                 {
                     CommandId = cmd.CommandId,
                     Value = JsonSerializer.Serialize(new ActionResult("Instance has forgotten its hub joining credentials.", true))
@@ -219,8 +220,8 @@ namespace Certify.Tests.Server.Core.Unit
             stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
             stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-1");
             stateProvider
-                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
-                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) => new InstanceCommandResult { CommandId = cmd.CommandId, Value = "null" });
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _, CancellationToken _) => new InstanceCommandResult { CommandId = cmd.CommandId, Value = "null" });
 
             var hubClients = new Mock<IHubClients<IInstanceManagementHub>>();
             hubClients.Setup(x => x.Client("conn-1")).Returns(Mock.Of<IInstanceManagementHub>());
@@ -248,7 +249,7 @@ namespace Certify.Tests.Server.Core.Unit
             stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
             stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-1");
             stateProvider
-                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((InstanceCommandResult?)null);
 
             var hubClients = new Mock<IHubClients<IInstanceManagementHub>>();
@@ -280,8 +281,8 @@ namespace Certify.Tests.Server.Core.Unit
             stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
             stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-1");
             stateProvider
-                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
-                .Callback<InstanceCommandRequest, TimeSpan?>((_, timeout) => waited = timeout)
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Callback<InstanceCommandRequest, TimeSpan?, CancellationToken>((_, timeout, _) => waited = timeout)
                 .ReturnsAsync((InstanceCommandResult?)null);
 
             var hubClients = new Mock<IHubClients<IInstanceManagementHub>>();
@@ -363,7 +364,7 @@ namespace Certify.Tests.Server.Core.Unit
             stateProvider.Setup(x => x.GetManagedInstanceItems(It.IsAny<string?>())).Returns(new ConcurrentDictionary<string, ManagedInstanceItems>());
             stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns(() => connectionId);
             stateProvider
-                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                 {
                     connectionId = null;
@@ -419,8 +420,8 @@ namespace Certify.Tests.Server.Core.Unit
             stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
             stateProvider.Setup(x => x.GetConnectionIdForInstance("remote-1")).Returns("conn-1");
             stateProvider
-                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
-                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) => new InstanceCommandResult
+                .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _, CancellationToken _) => new InstanceCommandResult
                 {
                     CommandId = cmd.CommandId,
                     Value = JsonSerializer.Serialize(new List<AccountDetails>
@@ -540,8 +541,8 @@ namespace Certify.Tests.Server.Core.Unit
                 stateProvider.Setup(x => x.GetManagedInstanceItems()).Returns(new ConcurrentDictionary<string, ManagedInstanceItems>());
                 stateProvider.Setup(x => x.GetConnectedInstances()).Returns([]);
                 stateProvider
-                    .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
-                    .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) =>
+                    .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _, CancellationToken _) =>
                     {
                         commands.Add(cmd.CommandType);
                         return cmd.CommandType switch
@@ -605,8 +606,8 @@ namespace Certify.Tests.Server.Core.Unit
                 stateProvider.Setup(x => x.GetManagedInstanceItems()).Returns(new ConcurrentDictionary<string, ManagedInstanceItems>());
                 stateProvider.Setup(x => x.GetConnectedInstances()).Returns([]);
                 stateProvider
-                    .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
-                    .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) => cmd.CommandType switch
+                    .Setup(x => x.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _, CancellationToken _) => cmd.CommandType switch
                     {
                         ManagementHubCommands.RemoveExternalItemSource => new InstanceCommandResult
                         {

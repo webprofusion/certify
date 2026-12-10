@@ -28,7 +28,12 @@ namespace Certify.Server.Hub.Api.Services
         /// <summary>
         /// The instance replied that it does not hold the requested item
         /// </summary>
-        ItemNotFound
+        ItemNotFound,
+
+        /// <summary>
+        /// The instance replied that it could not complete the command
+        /// </summary>
+        CommandFailed
     }
 
     /// <summary>

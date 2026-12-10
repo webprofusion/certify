@@ -131,6 +131,10 @@ namespace Certify.Tests.Server.Core.Unit
             stateProvider.Setup(x => x.GetInstancesNotSeenSince(It.IsAny<DateTimeOffset>())).Returns([]);
             stateProvider.Setup(x => x.TakeItemRefreshIfDue("instance-1", It.IsAny<TimeSpan>())).Returns(true);
 
+            // the refresh runs in the background after the batch returns
+            var markedDueAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            stateProvider.Setup(x => x.MarkItemRefreshDue("instance-1")).Callback(() => markedDueAgain.TrySetResult());
+
             var hubClientContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
             hubClientContext.SetupGet(x => x.Clients).Returns(Mock.Of<IHubClients<IInstanceManagementHub>>());
 
@@ -143,8 +147,7 @@ namespace Certify.Tests.Server.Core.Unit
             // the instance has no connection to send the request on, so no items come back
             await worker.RunBatchAsync();
 
-            // RefreshInstanceManagedItems runs as a background task triggered from RunBatchAsync; yield briefly for it to complete
-            await Task.Delay(50);
+            await markedDueAgain.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             stateProvider.Verify(x => x.MarkItemRefreshDue("instance-1"), Times.Once);
             stateProvider.Verify(x => x.UpdateInstanceItemInfo(It.IsAny<string>(), It.IsAny<List<ManagedCertificate>>(), It.IsAny<long?>()), Times.Never);

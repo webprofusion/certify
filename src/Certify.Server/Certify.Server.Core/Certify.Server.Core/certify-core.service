@@ -4,6 +4,8 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=notify
+# ready is only signalled once startup has finished, including the wait for a data store which is still starting
+TimeoutStartSec=300
 ExecStart=/usr/sbin/certifytheweb
 WorkingDirectory=/opt/certifytheweb
 Restart=always

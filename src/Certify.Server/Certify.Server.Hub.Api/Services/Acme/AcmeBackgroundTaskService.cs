@@ -19,24 +19,17 @@ namespace Certify.Server.Hub.Api.Services.Acme
         /// </summary>
         public static readonly TimeSpan OrderMaxAge = TimeSpan.FromMinutes(10);
 
-        private static readonly TimeSpan DefaultCleanupInterval = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan CleanupInterval = TimeSpan.FromSeconds(30);
 
         private readonly ILogger<AcmeBackgroundTaskService> _logger;
         private readonly IServiceScopeFactory _serviceScopeFactory;
         private readonly AcmeOrderTaskQueue _taskQueue;
-        private readonly TimeSpan _cleanupInterval;
 
         public AcmeBackgroundTaskService(ILogger<AcmeBackgroundTaskService> logger, IServiceScopeFactory serviceScopeFactory)
-            : this(logger, serviceScopeFactory, DefaultCleanupInterval)
-        {
-        }
-
-        internal AcmeBackgroundTaskService(ILogger<AcmeBackgroundTaskService> logger, IServiceScopeFactory serviceScopeFactory, TimeSpan cleanupInterval)
         {
             _logger = logger;
             _serviceScopeFactory = serviceScopeFactory;
             _taskQueue = new AcmeOrderTaskQueue(logger);
-            _cleanupInterval = cleanupInterval;
         }
 
         /// <summary>
@@ -139,30 +132,38 @@ namespace Certify.Server.Hub.Api.Services.Acme
 
         private async Task RunCleanupLoopAsync(CancellationToken stoppingToken)
         {
-            using var timer = new PeriodicTimer(_cleanupInterval);
+            using var timer = new PeriodicTimer(CleanupInterval);
 
             try
             {
                 while (await timer.WaitForNextTickAsync(stoppingToken))
                 {
-                    try
-                    {
-                        await CleanupStaleOrdersAsync(stoppingToken);
-                        await CleanupOrphanedManagedOrderItemsAsync(stoppingToken);
-                    }
-                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                    {
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Unhandled error during ACME background cleanup tick");
-                    }
+                    await RunCleanupPassAsync(stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 // expected on shutdown
+            }
+        }
+
+        /// <summary>
+        /// One cleanup pass. A failure is logged and left for the next pass, only cancellation is thrown.
+        /// </summary>
+        internal async Task RunCleanupPassAsync(CancellationToken stoppingToken)
+        {
+            try
+            {
+                await CleanupStaleOrdersAsync(stoppingToken);
+                await CleanupOrphanedManagedOrderItemsAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unhandled error during ACME background cleanup pass");
             }
         }
 

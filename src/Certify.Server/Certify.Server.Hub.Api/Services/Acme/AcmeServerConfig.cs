@@ -48,6 +48,12 @@ namespace Certify.Server.Hub.Api.Services.Acme
         /// </summary>
         internal const int MaxActiveNonces = 10_000;
 
+        /// <summary>
+        /// How many of the oldest nonces are dropped when the cache is full, so a flood pays for one eviction pass per
+        /// batch rather than one per request.
+        /// </summary>
+        private const int NonceEvictionBatch = MaxActiveNonces / 10;
+
         private static readonly TimeSpan NonceSweepInterval = TimeSpan.FromMinutes(1);
         private static long _lastNonceSweepUtcTicks;
 
@@ -456,10 +462,10 @@ namespace Certify.Server.Hub.Api.Services.Acme
                     }
                 }
 
-                // If still at capacity under flood, evict oldest entries to enforce the cap.
+                // If still at capacity under flood, evict a batch of the oldest entries to enforce the cap.
                 if (_nonces.Count >= MaxActiveNonces)
                 {
-                    var excess = _nonces.Count - MaxActiveNonces + 1;
+                    var excess = _nonces.Count - MaxActiveNonces + NonceEvictionBatch;
                     foreach (var oldest in _nonces.OrderBy(n => n.Value).Take(excess).Select(n => n.Key).ToList())
                     {
                         _nonces.TryRemove(oldest, out _);

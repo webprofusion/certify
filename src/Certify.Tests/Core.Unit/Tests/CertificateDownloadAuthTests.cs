@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Certify.Client;
 using Certify.Models;
@@ -536,8 +537,8 @@ namespace Certify.Core.Tests.Unit
 
             var isConnected = source is SourceState.NoResponse or SourceState.ExportNoResponse;
             stateProvider.Setup(s => s.GetConnectionIdForInstance(InstanceId)).Returns(isConnected ? "conn-1" : null);
-            stateProvider.Setup(s => s.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>()))
-                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _) =>
+            stateProvider.Setup(s => s.ConsumeAwaitedCommandResult(It.IsAny<InstanceCommandRequest>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((InstanceCommandRequest cmd, TimeSpan? _, CancellationToken _) =>
                     source == SourceState.ExportNoResponse && cmd.CommandType == ManagementHubCommands.GetManagedItem
                         ? InstanceReply(cmd)
                         : null);

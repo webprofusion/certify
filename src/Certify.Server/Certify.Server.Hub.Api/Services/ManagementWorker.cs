@@ -30,6 +30,12 @@ namespace Certify.Server.Hub.Api.Services
         private static readonly TimeSpan SnapshotInterval = TimeSpan.FromMinutes(10);
         private static readonly TimeSpan PurgeInterval = TimeSpan.FromHours(6);
 
+        /// <summary>
+        /// How long to leave activity maintenance which failed before trying it again, so a store which stays
+        /// unavailable is not retried (and logged) on every pass
+        /// </summary>
+        private static readonly TimeSpan MaintenanceRetryInterval = TimeSpan.FromMinutes(5);
+
         private readonly HashSet<string> _unresponsiveInstances = new(StringComparer.OrdinalIgnoreCase);
         private DateTimeOffset _lastSnapshot = DateTimeOffset.MinValue;
         private DateTimeOffset _lastPurge = DateTimeOffset.MinValue;
@@ -106,6 +112,7 @@ namespace Certify.Server.Hub.Api.Services
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "{svc} activity status snapshot failed", ServiceName);
+                    _lastSnapshot = now - SnapshotInterval + MaintenanceRetryInterval;
                 }
             }
 
@@ -119,6 +126,7 @@ namespace Certify.Server.Hub.Api.Services
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "{svc} activity history purge failed", ServiceName);
+                    _lastPurge = now - PurgeInterval + MaintenanceRetryInterval;
                 }
             }
         }

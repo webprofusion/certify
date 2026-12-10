@@ -380,6 +380,7 @@ namespace Certify.Server.Hub.Api.Controllers
             {
                 InstanceQueryOutcome.InstanceNotConnected => HttpStatusCode.ServiceUnavailable,
                 InstanceQueryOutcome.NoResponse => HttpStatusCode.GatewayTimeout,
+                InstanceQueryOutcome.CommandFailed => HttpStatusCode.InternalServerError,
                 _ => HttpStatusCode.NotFound
             };
 

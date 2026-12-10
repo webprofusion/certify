@@ -372,9 +372,7 @@ namespace Certify.Server.Hub.Api.Services
                     return null;
                 }
 
-                return cancellationToken.CanBeCanceled
-                    ? await _mgmtStateProvider.ConsumeAwaitedCommandResult(cmd, timeout, cancellationToken)
-                    : await _mgmtStateProvider.ConsumeAwaitedCommandResult(cmd, timeout);
+                return await _mgmtStateProvider.ConsumeAwaitedCommandResult(cmd, timeout, cancellationToken);
             }
         }
 
@@ -519,6 +517,14 @@ namespace Certify.Server.Hub.Api.Services
                     _log.LogWarning(ex, "Instance {instanceId} returned invalid JSON for command {cmdId} {cmdType}.", instanceId, cmd.CommandId, commandType);
                     return new(InstanceQueryOutcome.NoResponse, default, $"Instance {instanceId} returned an unreadable response for {commandType}.");
                 }
+            }
+
+            if (result != null)
+            {
+                // a completed command always carries a value, so a reply without one is the instance reporting a failure
+                _log.LogWarning("Instance {instanceId} failed command {cmdId} {cmdType}: {message}", instanceId, cmd.CommandId, commandType, result.Message);
+
+                return new(InstanceQueryOutcome.CommandFailed, default, result.Message ?? $"Instance {instanceId} could not complete {commandType}.");
             }
 
             if (isSent)
@@ -1091,6 +1097,11 @@ namespace Certify.Server.Hub.Api.Services
             {
                 // the instance was never sent the task, so there is no run to wait for
                 return new List<ActionStep> { new ActionStep("Task Not Run", result.Message ?? "The instance could not be reached to run the task.", hasError: true) };
+            }
+
+            if (result.Outcome == InstanceQueryOutcome.CommandFailed)
+            {
+                return new List<ActionStep> { new ActionStep("Task Failed", result.Message ?? "The instance could not run the task.", hasError: true) };
             }
 
             // a deployment task may take more time to execute than the hub waits for a reply. The task carries on, and

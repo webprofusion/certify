@@ -170,6 +170,13 @@ namespace Certify.Client
                     throw;
                 }
 
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    // disposed while connecting, nothing is left to own the new connection
+                    try { await connection.DisposeAsync(); } catch { }
+                    return;
+                }
+
                 _connection = connection;
             }
             finally
@@ -264,7 +271,6 @@ namespace Certify.Client
             }
 
             await DisposeCurrentConnection();
-            _connectionSync.Dispose();
         }
 
         public void Dispose()
@@ -282,8 +288,6 @@ namespace Certify.Client
             {
                 // best effort
             }
-
-            _connectionSync.Dispose();
         }
 
         private async Task PerformRequestedCommand(InstanceCommandRequest cmd)

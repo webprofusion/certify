@@ -42,19 +42,15 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// </summary>
         /// <param name="cmd"></param>
         /// <param name="timeout">how long to wait for the result, 5 seconds if not given</param>
+        /// <param name="cancellationToken">stops the wait early, as if no result arrived</param>
         /// <returns></returns>
-        Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout = null);
-
-        /// <summary>
-        /// Wait for a command result to be available with cancellation support
-        /// </summary>
-        Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout, CancellationToken cancellationToken)
-            => ConsumeAwaitedCommandResult(cmd, timeout);
+        Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Remove pending command requests older than <paramref name="maxAge"/> so unanswered fire-and-forget commands cannot accumulate
         /// </summary>
-        void SweepExpiredPendingCommands(TimeSpan maxAge) { }
+        void SweepExpiredPendingCommands(TimeSpan maxAge);
+
         /// <summary>
         /// Replace an instance's cached items with a full list. Given the <see cref="GetItemChangeSequence"/> from when the
         /// list was requested, single item changes cached since are kept in place of the listed copies.
@@ -367,14 +363,9 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// </summary>
         /// <param name="cmd"></param>
         /// <param name="timeout">how long to wait for the result, 5 seconds if not given</param>
+        /// <param name="cancellationToken">stops the wait early, as if no result arrived</param>
         /// <returns></returns>
-        public Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout = null)
-            => ConsumeAwaitedCommandResult(cmd, timeout, CancellationToken.None);
-
-        /// <summary>
-        /// Wait for a command result to be available with cancellation support
-        /// </summary>
-        public async Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout, CancellationToken cancellationToken)
+        public async Task<InstanceCommandResult?> ConsumeAwaitedCommandResult(InstanceCommandRequest cmd, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
         {
             _logger.LogDebug("[ConsumeAwaitedCommandResult] Waiting for command result {commandId}..", cmd.CommandId);
 

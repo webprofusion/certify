@@ -1825,14 +1825,8 @@ namespace Certify.Management
                     // startup http challenge server if required
                     if (CoreAppSettings.Current.EnableHttpChallengeServer)
                     {
-                        if (await IsHttpChallengeProcessStarted())
-                        {
-                            _httpChallengeServerAvailable = true;
-                        }
-                        else
-                        {
-                            _httpChallengeServerAvailable = await StartHttpChallengeServer();
-                        }
+                        // a server which is already running and healthy is reused
+                        _httpChallengeServerAvailable = await StartHttpChallengeServer();
 
                         if (_httpChallengeServerAvailable)
                         {

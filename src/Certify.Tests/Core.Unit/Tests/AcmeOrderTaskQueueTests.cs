@@ -152,44 +152,23 @@ namespace Certify.Core.Tests.Unit
         }
 
         [TestMethod]
-        [Description("An exception during a cleanup tick does not terminate the ACME background cleanup loop")]
-        public async Task CleanupLoopRecoversAfterUnhandledTickException()
+        [Description("A cleanup pass which fails is left for the next pass rather than ending the ACME background cleanup loop")]
+        public async Task CleanupPassFailureIsNotThrown()
         {
-            var ticks = 0;
-            var secondTickReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
             var scopeFactory = new Mock<IServiceScopeFactory>();
-            scopeFactory.Setup(f => f.CreateScope()).Returns(() =>
-            {
-                if (Interlocked.Increment(ref ticks) >= 2)
-                {
-                    secondTickReached.TrySetResult();
-                }
+            scopeFactory.Setup(f => f.CreateScope()).Throws(new InvalidOperationException("transient scope creation failure"));
 
-                throw new InvalidOperationException("transient scope creation failure");
-            });
+            using var service = new AcmeBackgroundTaskService(NullLogger<AcmeBackgroundTaskService>.Instance, scopeFactory.Object);
 
-            using var service = new AcmeBackgroundTaskService(
-                NullLogger<AcmeBackgroundTaskService>.Instance,
-                scopeFactory.Object,
-                cleanupInterval: TimeSpan.FromMilliseconds(20));
+            await service.RunCleanupPassAsync(CancellationToken.None);
+            await service.RunCleanupPassAsync(CancellationToken.None);
 
-            await service.StartAsync(CancellationToken.None);
-
-            try
-            {
-                await secondTickReached.Task.WaitAsync(Timeout);
-                Assert.IsTrue(ticks >= 2, "cleanup loop should keep running after a tick throws");
-            }
-            finally
-            {
-                await service.StopAsync(CancellationToken.None);
-            }
+            scopeFactory.Verify(f => f.CreateScope(), Times.Exactly(2));
         }
 
         [TestMethod]
-        [Description("Replay nonce storage enforces a bounded cap and still consumes newly stored nonces")]
-        public async Task ReplayNonceCacheEnforcesUpperBound()
+        [Description("A replay nonce is rejected once expired and can only be consumed once")]
+        public async Task ReplayNonceExpiresAndIsSingleUse()
         {
             var config = new AcmeServerConfig(new FakeConfigurationStore(), "acme-tests");
             var now = DateTime.UtcNow;
@@ -202,6 +181,28 @@ namespace Certify.Core.Tests.Unit
             await config.StoreAcmeNonce(freshNonce, now);
             Assert.IsTrue(await config.ConsumeAcmeNonce(freshNonce), "fresh nonce should be consumed once");
             Assert.IsFalse(await config.ConsumeAcmeNonce(freshNonce), "consumed nonce must not be reusable");
+        }
+
+        [TestMethod]
+        [Description("A full replay nonce cache drops its oldest nonces to make room, and still accepts the newest")]
+        public async Task ReplayNonceCacheEvictsOldestAtCapacity()
+        {
+            var config = new AcmeServerConfig(new FakeConfigurationStore(), "acme-tests");
+            var now = DateTime.UtcNow;
+
+            // unexpired, but older than everything stored after it
+            var oldestNonce = $"oldest-{Guid.NewGuid():N}";
+            await config.StoreAcmeNonce(oldestNonce, now - TimeSpan.FromMinutes(30));
+
+            var newestNonce = string.Empty;
+            for (var i = 0; i < AcmeServerConfig.MaxActiveNonces; i++)
+            {
+                newestNonce = $"flood-{Guid.NewGuid():N}";
+                await config.StoreAcmeNonce(newestNonce, now);
+            }
+
+            Assert.IsFalse(await config.ConsumeAcmeNonce(oldestNonce), "the oldest nonce should have been evicted at capacity");
+            Assert.IsTrue(await config.ConsumeAcmeNonce(newestNonce), "the newest nonce should still be accepted");
         }
 
         private static bool IsStale(AcmeServerConfig config, string orderId) => config.GetStaleAcmeOrders().Any(o => o.Id == orderId);
