@@ -21,6 +21,8 @@ namespace Certify.Server.Hub.Api.Services.Acme
 
         private static readonly TimeSpan CleanupInterval = TimeSpan.FromSeconds(30);
 
+        private static readonly TimeSpan QueueRestartDelay = TimeSpan.FromSeconds(5);
+
         private readonly ILogger<AcmeBackgroundTaskService> _logger;
         private readonly IServiceScopeFactory _serviceScopeFactory;
         private readonly AcmeOrderTaskQueue _taskQueue;
@@ -124,10 +126,44 @@ namespace Certify.Server.Hub.Api.Services.Acme
         {
             _logger.LogInformation("ACME Background Task Service is starting");
 
-            var queueTask = _taskQueue.RunAsync(ProcessTask, stoppingToken);
+            var queueTask = RunQueueAsync(stoppingToken);
             var cleanupTask = RunCleanupLoopAsync(stoppingToken);
 
             await Task.WhenAll(queueTask, cleanupTask);
+        }
+
+        /// <summary>
+        /// Runs the order task queue until it is closed or the service stops. Nothing else restarts a background
+        /// service, so a queue which stops on an error is logged and started again rather than left with orders
+        /// which are accepted but never processed.
+        /// </summary>
+        private async Task RunQueueAsync(CancellationToken stoppingToken)
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await _taskQueue.RunAsync(ProcessTask, stoppingToken);
+                    return;
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "ACME order task queue stopped unexpectedly, restarting in {delay}s", QueueRestartDelay.TotalSeconds);
+                }
+
+                try
+                {
+                    await Task.Delay(QueueRestartDelay, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
         }
 
         private async Task RunCleanupLoopAsync(CancellationToken stoppingToken)
