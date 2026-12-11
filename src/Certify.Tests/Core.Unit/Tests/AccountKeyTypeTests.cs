@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using Certify.ACME.Anvil;
+using Certify.ACME.Anvil.Pkcs;
 using Certify.Models;
 using Certify.Providers.ACME.Anvil;
 using Certify.Shared.Core.Utils.PKI;
@@ -71,6 +72,34 @@ namespace Certify.Core.Tests.Unit
                 Assert.AreEqual(keyType, AnvilACMEProvider.GetStandardKeyType(anvilKey));
                 Assert.IsFalse(string.IsNullOrWhiteSpace(anvilKey.Thumbprint()));
             }
+        }
+
+        [TestMethod]
+        [DataRow(StandardKeyTypes.RSA256)]
+        [DataRow(StandardKeyTypes.RSA256_3072)]
+        [DataRow(StandardKeyTypes.ECDSA256)]
+        [DataRow(StandardKeyTypes.ECDSA384)]
+        [DataRow(StandardKeyTypes.MLDSA44)]
+        [DataRow(StandardKeyTypes.MLDSA65)]
+        public void GetCsrKeyTypeDetectsSupportedKeyTypes(string keyType)
+        {
+            var pem = CSRUtils.GeneratePrivateKeyPem(keyType);
+            var key = KeyFactory.FromPem(pem);
+            var csrBuilder = new CertificationRequestBuilder(key);
+            csrBuilder.AddName("CN", "example.com");
+            var csrDer = csrBuilder.Generate();
+            var csrPem = "-----BEGIN CERTIFICATE REQUEST-----\n" + Convert.ToBase64String(csrDer) + "\n-----END CERTIFICATE REQUEST-----";
+
+            Assert.AreEqual(keyType, CSRUtils.GetCsrKeyType(csrPem));
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("not a csr")]
+        public void GetCsrKeyTypeReturnsNullForInvalidInput(string? csrPem)
+        {
+            Assert.IsNull(CSRUtils.GetCsrKeyType(csrPem));
         }
 
         [TestMethod]

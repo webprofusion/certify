@@ -1858,6 +1858,15 @@ namespace Certify.Providers.ACME.Anvil
                 DefaultCertificateFormat = "all";
             }
 
+            var csrKeyType = config.IsCustomCSRUsedAsIs
+                ? Certify.Shared.Core.Utils.PKI.CSRUtils.GetCsrKeyType(config.CustomCSR)
+                : GetStandardKeyType(csrKey);
+
+            if (!string.IsNullOrWhiteSpace(csrKeyType))
+            {
+                log?.Information($"Finalizing certificate order using CSR key type: {StandardKeyTypes.GetDisplayName(csrKeyType)}");
+            }
+
             try
             {
 

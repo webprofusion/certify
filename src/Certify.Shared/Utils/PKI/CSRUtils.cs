@@ -247,46 +247,77 @@ namespace Certify.Shared.Core.Utils.PKI
                     privateKey = keyParameter;
                 }
 
-                if (privateKey is Org.BouncyCastle.Crypto.Parameters.RsaKeyParameters rsa)
-                {
-                    var size = rsa.Modulus.BitLength;
-                    return size == 2048 ? Certify.Models.StandardKeyTypes.RSA256 : $"{Certify.Models.StandardKeyTypes.RSA256}_{size}";
-                }
-
-                if (privateKey is Org.BouncyCastle.Crypto.Parameters.ECPrivateKeyParameters ec)
-                {
-                    switch (ec.Parameters.Curve.FieldSize)
-                    {
-                        case 256:
-                            return Certify.Models.StandardKeyTypes.ECDSA256;
-                        case 384:
-                            return Certify.Models.StandardKeyTypes.ECDSA384;
-                        case 521:
-                            return Certify.Models.StandardKeyTypes.ECDSA521;
-                    }
-                }
-
-                if (privateKey is Org.BouncyCastle.Crypto.Parameters.MLDsaPrivateKeyParameters mlDsa)
-                {
-                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_44)
-                    {
-                        return Certify.Models.StandardKeyTypes.MLDSA44;
-                    }
-
-                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65)
-                    {
-                        return Certify.Models.StandardKeyTypes.MLDSA65;
-                    }
-
-                    if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_87)
-                    {
-                        return Certify.Models.StandardKeyTypes.MLDSA87;
-                    }
-                }
+                return GetKeyType(privateKey);
             }
             catch
             {
                 // unparseable or unrecognized key
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Returns the <see cref="Certify.Models.StandardKeyTypes"/> identifier for the public key inside a PEM-encoded CSR,
+        /// or null if the CSR cannot be parsed or its key type is not recognized.
+        /// </summary>
+        public static string GetCsrKeyType(string csrPem)
+        {
+            if (string.IsNullOrWhiteSpace(csrPem))
+            {
+                return null;
+            }
+
+            try
+            {
+                var publicKey = DecodeCsr(csrPem).GetPublicKey();
+                return GetKeyType(publicKey);
+            }
+            catch
+            {
+                // unparseable or unrecognized CSR
+            }
+
+            return null;
+        }
+
+        private static string GetKeyType(AsymmetricKeyParameter key)
+        {
+            if (key is Org.BouncyCastle.Crypto.Parameters.RsaKeyParameters rsa)
+            {
+                var size = rsa.Modulus.BitLength;
+                return size == 2048 ? Certify.Models.StandardKeyTypes.RSA256 : $"{Certify.Models.StandardKeyTypes.RSA256}_{size}";
+            }
+
+            if (key is Org.BouncyCastle.Crypto.Parameters.ECKeyParameters ec)
+            {
+                switch (ec.Parameters.Curve.FieldSize)
+                {
+                    case 256:
+                        return Certify.Models.StandardKeyTypes.ECDSA256;
+                    case 384:
+                        return Certify.Models.StandardKeyTypes.ECDSA384;
+                    case 521:
+                        return Certify.Models.StandardKeyTypes.ECDSA521;
+                }
+            }
+
+            if (key is Org.BouncyCastle.Crypto.Parameters.MLDsaKeyParameters mlDsa)
+            {
+                if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_44)
+                {
+                    return Certify.Models.StandardKeyTypes.MLDSA44;
+                }
+
+                if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65)
+                {
+                    return Certify.Models.StandardKeyTypes.MLDSA65;
+                }
+
+                if (mlDsa.Parameters == Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_87)
+                {
+                    return Certify.Models.StandardKeyTypes.MLDSA87;
+                }
             }
 
             return null;
