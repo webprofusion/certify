@@ -1,58 +1,107 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Input;
 using Certify.Models;
-using Org.BouncyCastle.Crypto.EC;
-using Org.BouncyCastle.Crypto.Parameters;
-using Org.BouncyCastle.Security;
-using Org.BouncyCastle.Utilities.IO.Pem;
+using Certify.Shared.Core.Utils.PKI;
 
 namespace Certify.UI.Windows
 {
     /// <summary>
-    /// Edit details for an ACME Account
+    /// Create or edit details for an ACME Account
     /// </summary>
     public partial class EditAccountDialog
     {
+        private readonly bool _isEditMode;
+        private AccountDetails _existingAccount;
+
         public ContactRegistration Item { get; set; }
 
         public Certify.UI.ViewModel.AppViewModel MainViewModel => ViewModel.AppViewModel.Current;
 
         public IEnumerable<CertificateAuthority> CertificateAuthorities => MainViewModel.CertificateAuthorities;
 
-        public EditAccountDialog(ContactRegistration editItem = null)
+        public IEnumerable<KeyValuePair<string, string>> AccountKeyTypes { get; } = StandardKeyTypes.AccountKeyTypes
+            .Select(k => new KeyValuePair<string, string>(
+                k,
+                k == StandardKeyTypes.DefaultAccountKeyType
+                    ? $"{StandardKeyTypes.GetDisplayName(k)} (default)"
+                    : StandardKeyTypes.GetDisplayName(k)))
+            .ToList();
+
+        public string RolloverKeyType { get; set; } = StandardKeyTypes.DefaultAccountKeyType;
+
+        public EditAccountDialog(ContactRegistration editItem = null, AccountDetails existingAccount = null)
         {
             InitializeComponent();
 
             Item = editItem ?? new ContactRegistration();
+            _existingAccount = existingAccount;
+            _isEditMode = !string.IsNullOrWhiteSpace(Item.StorageKey);
+
+            if (string.IsNullOrWhiteSpace(Item.AccountKeyType))
+            {
+                Item.AccountKeyType = StandardKeyTypes.DefaultAccountKeyType;
+            }
+
+            RolloverKeyType = StandardKeyTypes.AccountKeyTypes.Contains(Item.AccountKeyType)
+                ? Item.AccountKeyType
+                : StandardKeyTypes.DefaultAccountKeyType;
 
             DataContext = this;
 
             Width *= MainViewModel.UIScaleFactor;
             Height *= MainViewModel.UIScaleFactor;
 
-            if (Item.StorageKey != null)
+            if (_isEditMode)
             {
-
-                // edit, disable read only options
-                CertificateAuthorityList.IsEnabled = false;
-                IsStagingMode.IsEnabled = false;
-                AccountKey.IsEnabled = false;
-                AccountURI.IsEnabled = false;
-                AccountRollover.Visibility = Visibility.Visible;
+                Item.AgreedToTermsAndConditions = true;
+                CreateAccountTabs.Visibility = Visibility.Collapsed;
+                EditAccountTabs.Visibility = Visibility.Visible;
+                Save.Content = Certify.Locales.SR.Save;
+                UpdateAccountSummaryDisplay();
             }
             else
             {
-                CertificateAuthorityList.IsEnabled = true;
-                IsStagingMode.IsEnabled = true;
-                AccountKey.IsEnabled = true;
-                AccountURI.IsEnabled = true;
-                AccountRollover.Visibility = Visibility.Collapsed;
+                CreateAccountTabs.Visibility = Visibility.Visible;
+                EditAccountTabs.Visibility = Visibility.Collapsed;
+                Save.Content = Certify.Locales.SR.Register_Contact;
             }
+        }
+
+        private void UpdateAccountSummaryDisplay()
+        {
+            var ca = MainViewModel.CertificateAuthorities.FirstOrDefault(c => c.Id == Item?.CertificateAuthorityId);
+            var caTitle = ca?.Title ?? Item?.CertificateAuthorityId ?? "[Unknown CA]";
+            SummaryCaTitle.Text = Item.IsStaging ? $"{caTitle} [Staging]" : caTitle;
+
+            var accountUri = _existingAccount?.AccountURI ?? Item.ImportedAccountURI ?? string.Empty;
+            SummaryAccountUri.Text = accountUri;
+            SummaryAccountUri.Visibility = string.IsNullOrWhiteSpace(accountUri) ? Visibility.Collapsed : Visibility.Visible;
+
+            var currentKeyType = _existingAccount?.AccountKeyType ?? Item.AccountKeyType;
+            var keyTypeDisplay = string.IsNullOrWhiteSpace(currentKeyType) ? string.Empty : StandardKeyTypes.GetDisplayName(currentKeyType);
+            SummaryKeyType.Text = string.IsNullOrWhiteSpace(keyTypeDisplay) ? string.Empty : $"Key Type: {keyTypeDisplay}";
+            SummaryKeyType.Visibility = string.IsNullOrWhiteSpace(keyTypeDisplay) ? Visibility.Collapsed : Visibility.Visible;
+
+            CurrentKeyTypeText.Text = string.IsNullOrWhiteSpace(keyTypeDisplay) ? "Current Key Type: Unknown" : $"Current Key Type: {keyTypeDisplay}";
+            var fingerprint = _existingAccount?.AccountFingerprint ?? string.Empty;
+            CurrentKeyFingerprintText.Text = fingerprint;
+            CurrentKeyFingerprintText.Visibility = string.IsNullOrWhiteSpace(fingerprint) ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void RolloverMode_Changed(object sender, RoutedEventArgs e)
+        {
+            if (RolloverKeyTypePanel == null || RolloverCustomPemPanel == null)
+            {
+                return;
+            }
+
+            var useCustom = RolloverCustomPemRadio?.IsChecked == true;
+            RolloverKeyTypePanel.Visibility = useCustom ? Visibility.Collapsed : Visibility.Visible;
+            RolloverCustomPemPanel.Visibility = useCustom ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void Cancel_Click(object sender, RoutedEventArgs e)
@@ -100,59 +149,72 @@ namespace Certify.UI.Windows
                 }
             }
 
-            // use password fields (account key and eab key) if set
-            if (!string.IsNullOrWhiteSpace(EabKey.Password))
+            if (!_isEditMode)
             {
-                Item.EabKey = EabKey.Password;
-            }
-
-            if (!string.IsNullOrWhiteSpace(AccountKey.Password))
-            {
-                Item.ImportedAccountKey = AccountKey.Password;
-            }
-
-            // if EAB is required and not importing an existing account, show CA specific instructions or general prompt for EAB
-            if (ca.RequiresExternalAccountBinding && (string.IsNullOrEmpty(Item.ImportedAccountKey) || string.IsNullOrEmpty(Item.ImportedAccountURI)))
-            {
-                if (string.IsNullOrEmpty(Item.EabKeyId) || string.IsNullOrEmpty(Item.EabKey))
+                // use password fields (account key and eab key) if set
+                if (!string.IsNullOrWhiteSpace(EabKey.Password))
                 {
-                    MessageBox.Show(string.IsNullOrEmpty(ca.EabInstructions) ? "An external account binding Key Id and (HMAC) Key are required and will be provided by your Certificate Authority. You can enter these on the Advanced tab." : ca.EabInstructions);
+                    Item.EabKey = EabKey.Password;
+                }
+
+                if (!string.IsNullOrWhiteSpace(AccountKey.Password))
+                {
+                    Item.ImportedAccountKey = AccountKey.Password;
+                }
+
+                // if EAB is required and not importing an existing account, show CA specific instructions or general prompt for EAB
+                if (ca.RequiresExternalAccountBinding && (string.IsNullOrEmpty(Item.ImportedAccountKey) || string.IsNullOrEmpty(Item.ImportedAccountURI)))
+                {
+                    if (string.IsNullOrEmpty(Item.EabKeyId) || string.IsNullOrEmpty(Item.EabKey))
+                    {
+                        MessageBox.Show(string.IsNullOrEmpty(ca.EabInstructions) ? "An external account binding Key Id and (HMAC) Key are required and will be provided by your Certificate Authority. You can enter these on the Advanced tab." : ca.EabInstructions);
+                        return;
+                    }
+                }
+
+                if (Item.IsStaging && string.IsNullOrEmpty(ca.StagingAPIEndpoint))
+                {
+                    MessageBox.Show("This certificate authority does not have a staging (test) API so can't be used for Staging certificate requests.");
                     return;
                 }
             }
 
-            if (Item.IsStaging && string.IsNullOrEmpty(ca.StagingAPIEndpoint))
-            {
-                MessageBox.Show("This certificate authority does not have a staging (test) API so can't be used for Staging certificate requests.");
-                return;
-            }
-
             if (Item.AgreedToTermsAndConditions)
             {
+                Save.IsEnabled = false;
+                Cancel.IsEnabled = false;
                 Mouse.OverrideCursor = Cursors.Wait;
 
-                Models.Config.ActionResult result;
-                if (Item.StorageKey == null)
+                try
                 {
+                    Models.Config.ActionResult result;
+                    if (!_isEditMode)
+                    {
+                        result = await MainViewModel.AddContactRegistration(Item);
+                    }
+                    else
+                    {
+                        result = await MainViewModel.UpdateContactRegistration(Item);
+                    }
 
-                    result = await MainViewModel.AddContactRegistration(Item);
+                    Mouse.OverrideCursor = Cursors.Arrow;
+
+                    if (result.IsSuccess)
+                    {
+                        await MainViewModel.RefreshAccountsList();
+
+                        Close();
+                    }
+                    else
+                    {
+                        MessageBox.Show(result.Message);
+                    }
                 }
-                else
+                finally
                 {
-                    result = await MainViewModel.UpdateContactRegistration(Item);
-                }
-
-                Mouse.OverrideCursor = Cursors.Arrow;
-
-                if (result.IsSuccess)
-                {
-                    await MainViewModel.RefreshAccountsList();
-
-                    Close();
-                }
-                else
-                {
-                    MessageBox.Show(result.Message);
+                    Mouse.OverrideCursor = Cursors.Arrow;
+                    Save.IsEnabled = true;
+                    Cancel.IsEnabled = true;
                 }
             }
             else
@@ -168,35 +230,66 @@ namespace Certify.UI.Windows
 
         private async void AccountKeyChange_Click(object sender, RoutedEventArgs e)
         {
-            var result = await MainViewModel.ChangeAccountKey(Item.StorageKey, null);
-            if (result.IsSuccess)
+            var useCustom = RolloverCustomPemRadio?.IsChecked == true;
+            var customKeyPem = useCustom ? RolloverNewKeyPem.Text?.Trim() : null;
+
+            if (useCustom && string.IsNullOrWhiteSpace(customKeyPem))
             {
-                MainViewModel.ShowNotification("Account key changed");
+                MessageBox.Show("Please enter a PEM-encoded RSA, ECDSA, or ML-DSA private key.");
+                return;
             }
-            else
+
+            var newKeyType = useCustom ? null : RolloverKeyType;
+            var confirmMessage = useCustom
+                ? "Replace this account's key at the certificate authority with the provided PEM private key?"
+                : $"Rotate this account's key at the certificate authority to a new {StandardKeyTypes.GetDisplayName(RolloverKeyType)} key?";
+
+            if (MessageBox.Show(confirmMessage, "Update Account Key?", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             {
-                MainViewModel.ShowNotification(result.Message, Shared.NotificationType.Error);
+                return;
+            }
+
+            AccountKeyChange.IsEnabled = false;
+            Save.IsEnabled = false;
+            Cancel.IsEnabled = false;
+            Mouse.OverrideCursor = Cursors.Wait;
+
+            try
+            {
+                var result = await MainViewModel.ChangeAccountKey(Item.StorageKey, customKeyPem, newKeyType);
+
+                if (result.IsSuccess)
+                {
+                    RolloverNewKeyPem.Text = string.Empty;
+                    Cancel.Content = "Close";
+
+                    var refreshed = MainViewModel.AccountDetails.FirstOrDefault(a => (a.StorageKey ?? a.ID) == Item.StorageKey);
+                    if (refreshed != null)
+                    {
+                        _existingAccount = refreshed;
+                        Item.AccountKeyType = refreshed.AccountKeyType;
+                        UpdateAccountSummaryDisplay();
+                    }
+
+                    MainViewModel.ShowNotification("Account key changed");
+                }
+                else
+                {
+                    MainViewModel.ShowNotification(result.Message, Shared.NotificationType.Error);
+                }
+            }
+            finally
+            {
+                Mouse.OverrideCursor = Cursors.Arrow;
+                AccountKeyChange.IsEnabled = true;
+                Save.IsEnabled = true;
+                Cancel.IsEnabled = true;
             }
         }
 
         private void AccountKeyGenerate_Click(object sender, RoutedEventArgs e)
         {
-            // generate a new EC key
-            var generator = GeneratorUtilities.GetKeyPairGenerator("ECDSA");
-            var generatorParams = new ECKeyGenerationParameters(CustomNamedCurves.GetOid("P-256"), new SecureRandom());
-            generator.Init(generatorParams);
-            var keyPair = generator.GenerateKeyPair();
-            var keyData = Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(keyPair.Private).ToAsn1Object().GetEncoded();
-
-            // convert to PEM`
-            var pem = "";
-            using (var sr = new StringWriter())
-            {
-                var pemObj = new PemObject("PRIVATE KEY", keyData);
-                var pemWriter = new PemWriter(sr);
-                pemWriter.WriteObject(pemObj);
-                pem = sr.ToString();
-            }
+            var pem = CSRUtils.GeneratePrivateKeyPem(Item.AccountKeyType);
 
             Item.ImportedAccountKey = pem;
 

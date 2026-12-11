@@ -239,6 +239,11 @@ namespace Certify.Management
                     account.CertificateAuthorityId = StandardCertAuthorities.LETS_ENCRYPT;
                 }
 
+                if (string.IsNullOrEmpty(account.AccountKeyType) && !string.IsNullOrEmpty(account.AccountKey))
+                {
+                    account.AccountKeyType = Certify.Shared.Core.Utils.PKI.CSRUtils.GetPrivateKeyType(account.AccountKey);
+                }
+
                 return account;
             }
             else
@@ -323,13 +328,14 @@ namespace Certify.Management
 
                 _serviceLog?.Information($"Registering account with ACME CA {acmeProvider.GetAcmeBaseURI()}]: {reg.EmailAddress}");
 
-                var addedAccount = await acmeProvider.AddNewAccountAndAcceptTOS(_serviceLog, reg.EmailAddress, reg.EabKeyId, reg.EabKey, reg.EabKeyAlgorithm, reg.ImportedAccountURI, reg.ImportedAccountKey);
+                var addedAccount = await acmeProvider.AddNewAccountAndAcceptTOS(_serviceLog, reg.EmailAddress, reg.EabKeyId, reg.EabKey, reg.EabKeyAlgorithm, reg.ImportedAccountURI, reg.ImportedAccountKey, reg.AccountKeyType);
 
                 if (addedAccount.IsSuccess)
                 {
                     // store new account details as credentials
                     addedAccount.Result.ID = storageKey;
                     addedAccount.Result.StorageKey = storageKey;
+                    addedAccount.Result.Title = reg.Title?.Trim() ?? string.Empty;
                     addedAccount.Result.CertificateAuthorityId = certAuthority.Id;
                     addedAccount.Result.IsStagingAccount = reg.IsStaging;
 
@@ -363,29 +369,56 @@ namespace Certify.Management
         /// <returns></returns>
         public async Task<Models.Config.ActionResult> UpdateAccountContact(string storageKey, ContactRegistration reg)
         {
-            // there is one registered contact per account type (per CA, Prod or Staging)
+            if (reg == null)
+            {
+                return new ActionResult("Account details are required.", false);
+            }
 
-            // attempt to register the new contact
+            // attempt to update the account
             if (reg.AgreedToTermsAndConditions)
             {
                 var (account, certAuthority, acmeProvider) = await GetAccountAndACMEProvider(storageKey);
 
                 if (account != null)
                 {
-                    _serviceLog?.Information($"Updating account with ACME CA {certAuthority.Title}]: {reg.EmailAddress}");
+                    var newEmail = reg.EmailAddress?.Trim() ?? string.Empty;
+                    var existingEmail = account.Email?.Trim() ?? string.Empty;
+                    var emailChanged = !string.Equals(existingEmail, newEmail, StringComparison.OrdinalIgnoreCase);
 
-                    var updatedAccount = await acmeProvider.UpdateAccount(_serviceLog, reg.EmailAddress, reg.AgreedToTermsAndConditions);
-
-                    if (account != null && updatedAccount.IsSuccess)
+                    if (emailChanged)
                     {
-                        // store new account details as credentials
-                        account.Email = reg.EmailAddress;
-                        account.AccountKey = updatedAccount.Result.AccountKey;
-                        account.PreferredChain = reg.PreferredChain;
-                        account.AccountFingerprint = updatedAccount.Result.AccountFingerprint;
+                        if (certAuthority?.RequiresEmailAddress == true && string.IsNullOrWhiteSpace(newEmail))
+                        {
+                            return new ActionResult("An email address is required by this Certificate Authority.", false);
+                        }
 
-                        await StoreAccountAsCredential(account);
+                        if (acmeProvider == null)
+                        {
+                            return new ActionResult("Failed to match account to known ACME provider.", false);
+                        }
+
+                        _serviceLog?.Information($"Updating account with ACME CA {certAuthority?.Title}]: {newEmail}");
+
+                        var updatedAccount = await acmeProvider.UpdateAccount(_serviceLog, newEmail, reg.AgreedToTermsAndConditions);
+
+                        if (!updatedAccount.IsSuccess)
+                        {
+                            return updatedAccount;
+                        }
+
+                        account.Email = newEmail;
+                        account.AccountKey = updatedAccount.Result.AccountKey;
+                        account.AccountKeyType = updatedAccount.Result.AccountKeyType ?? account.AccountKeyType;
+                        account.AccountFingerprint = updatedAccount.Result.AccountFingerprint;
                     }
+
+                    account.Title = reg.Title?.Trim() ?? string.Empty;
+                    if (reg.PreferredChain != null)
+                    {
+                        account.PreferredChain = reg.PreferredChain;
+                    }
+
+                    await StoreAccountAsCredential(account);
 
                     // invalidate accounts cache
                     lock (_accountsLock)
@@ -393,7 +426,7 @@ namespace Certify.Management
                         _accounts?.Clear();
                     }
 
-                    return updatedAccount;
+                    return new ActionResult("Account updated.", true);
                 }
                 else
                 {
@@ -419,7 +452,9 @@ namespace Certify.Management
                 StorageKey = account.ID ?? Guid.NewGuid().ToString(),
                 ProviderType = StandardAuthTypes.STANDARD_ACME_ACCOUNT,
                 Secret = JsonConvert.SerializeObject(account),
-                Title = $"{account.CertificateAuthorityId}_{(account.IsStagingAccount ? "Staging" : "Production")}"
+                Title = !string.IsNullOrWhiteSpace(account.Title)
+                    ? account.Title
+                    : $"{account.CertificateAuthorityId}_{(account.IsStagingAccount ? "Staging" : "Production")}"
             });
         }
 
@@ -596,7 +631,7 @@ namespace Certify.Management
         /// </summary>
         private static readonly TimeSpan _dnsPersistDirectoryTimeout = TimeSpan.FromSeconds(10);
 
-        public async Task<ActionResult<AccountDetails>> ChangeAccountKey(string storageKey, string newKeyPEM = null)
+        public async Task<ActionResult<AccountDetails>> ChangeAccountKey(string storageKey, string newKeyPEM = null, string newKeyType = null)
         {
             var (account, certAuthority, acmeProvider) = await GetAccountAndACMEProvider(storageKey);
 
@@ -607,7 +642,7 @@ namespace Certify.Management
 
                 try
                 {
-                    var result = await acmeProvider.ChangeAccountKey(_serviceLog, newKeyPEM);
+                    var result = await acmeProvider.ChangeAccountKey(_serviceLog, newKeyPEM, newKeyType);
 
                     if (!result.IsSuccess)
                     {
@@ -620,8 +655,15 @@ namespace Certify.Management
                         // ok, store updated account details
                         account.AccountFingerprint = result.Result.AccountFingerprint;
                         account.AccountKey = result.Result.AccountKey;
+                        account.AccountKeyType = result.Result.AccountKeyType ?? account.AccountKeyType;
 
                         await StoreAccountAsCredential(account);
+
+                        // invalidate accounts cache
+                        lock (_accountsLock)
+                        {
+                            _accounts?.Clear();
+                        }
 
                         result.Result = account;
                         return result;

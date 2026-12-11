@@ -866,6 +866,30 @@ namespace Certify.SourceGenerators
                 },
                 new()
                 {
+                    OperationName = "UpdateAcmeAccount",
+                    OperationMethod = HttpPost,
+                    Comment = "Update an existing ACME Account (title, contact email)",
+                    UseManagementAPI = true,
+                    PublicAPIController = "CertificateAuthority",
+                    PublicAPIRoute = "{instanceId}/accounts/{storageKey}/update",
+                    ReturnType = actionResultTypeName,
+                    Params = new Dictionary<string, string> { { "instanceId", "string" }, { "storageKey", "string" }, { "registration", "Certify.Models.ContactRegistration" } },
+                    RequiredPermissions = [new(ResourceTypes.AcmeAccount, StandardResourceActions.AcmeAccountUpdate)]
+                },
+                new()
+                {
+                    OperationName = "ChangeAcmeAccountKey",
+                    OperationMethod = HttpPost,
+                    Comment = "Roll over an ACME Account key to a new key or custom PEM key",
+                    UseManagementAPI = true,
+                    PublicAPIController = "CertificateAuthority",
+                    PublicAPIRoute = "{instanceId}/accounts/{storageKey}/changekey",
+                    ReturnType = actionResultTypeName,
+                    Params = new Dictionary<string, string> { { "instanceId", "string" }, { "storageKey", "string" }, { "request", "Certify.Models.AccountKeyChangeRequest" } },
+                    RequiredPermissions = [new(ResourceTypes.AcmeAccount, StandardResourceActions.AcmeAccountUpdate)]
+                },
+                new()
+                {
                     OperationName = "GetCertificateAuthorities",
                     OperationMethod = HttpGet,
                     Comment = "Get list of defined Certificate Authorities",

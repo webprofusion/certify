@@ -670,6 +670,38 @@ namespace Certify.Tests.Server.Core.Unit
             Assert.IsFalse(string.IsNullOrWhiteSpace(result.Message));
         }
 
+        [TestMethod]
+        public async Task UpdateAcmeAccount_ReturnsFailure_WhenInstanceIsDisconnected()
+        {
+            var stateProvider = new Mock<IInstanceManagementStateProvider>();
+            stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+
+            var hubContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
+            var api = new ManagementAPI(stateProvider.Object, hubContext.Object, CreateManagerMock().Object, Mock.Of<ILogger<ManagementAPI>>());
+
+            var result = await api.UpdateAcmeAccount("remote-offline", "acct-1", new ContactRegistration { Title = "Custom" }, null);
+
+            Assert.IsNotNull(result);
+            Assert.IsFalse(result.IsSuccess);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(result.Message));
+        }
+
+        [TestMethod]
+        public async Task ChangeAcmeAccountKey_ReturnsFailure_WhenInstanceIsDisconnected()
+        {
+            var stateProvider = new Mock<IInstanceManagementStateProvider>();
+            stateProvider.Setup(x => x.GetManagementHubInstanceId()).Returns("hub-instance");
+
+            var hubContext = new Mock<IHubContext<InstanceManagementHub, IInstanceManagementHub>>();
+            var api = new ManagementAPI(stateProvider.Object, hubContext.Object, CreateManagerMock().Object, Mock.Of<ILogger<ManagementAPI>>());
+
+            var result = await api.ChangeAcmeAccountKey("remote-offline", "acct-1", new AccountKeyChangeRequest { NewKeyType = StandardKeyTypes.MLDSA44 }, null);
+
+            Assert.IsNotNull(result);
+            Assert.IsFalse(result.IsSuccess);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(result.Message));
+        }
+
         private static (ManagementAPI Api, Dictionary<string, Mock<IInstanceManagementHub>> HubClients, Mock<ICertifyManager> Manager) CreateConnectedInstances(params string[] instanceIds)
         {
             var stateProvider = new Mock<IInstanceManagementStateProvider>();

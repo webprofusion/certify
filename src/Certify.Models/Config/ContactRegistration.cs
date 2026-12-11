@@ -4,6 +4,11 @@ namespace Certify.Models
     {
         public string? StorageKey { get; set; }
 
+        /// <summary>
+        /// Optional custom display title for this ACME account.
+        /// </summary>
+        public string? Title { get; set; }
+
         public string? EmailAddress { get; set; } = string.Empty;
 
         public bool AgreedToTermsAndConditions { get; set; }
@@ -18,5 +23,11 @@ namespace Certify.Models
 
         public string ImportedAccountURI { get; set; } = string.Empty;
         public string ImportedAccountKey { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Optional key type for generating a new ACME account key (see <see cref="StandardKeyTypes"/>).
+        /// Defaults to <see cref="StandardKeyTypes.DefaultAccountKeyType"/> (ECDSA P-256 / ES256).
+        /// </summary>
+        public string? AccountKeyType { get; set; } = StandardKeyTypes.DefaultAccountKeyType;
     }
 }

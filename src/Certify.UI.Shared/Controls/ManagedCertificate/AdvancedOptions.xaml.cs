@@ -22,6 +22,12 @@ namespace Certify.UI.Controls.ManagedCertificate
             public string DisplayText { get; set; }
         }
 
+        public class CSRKeyAlgOption
+        {
+            public string Id { get; set; }
+            public string DisplayText { get; set; }
+        }
+
         public AdvancedOptions()
         {
             InitializeComponent();
@@ -288,6 +294,7 @@ namespace Certify.UI.Controls.ManagedCertificate
             {
                 LoadMaintenanceWindows();
                 LoadCustomRenewalInterval();
+                LoadCSRKeyAlgOptions();
                 UpdateKeyTypeRecommendation();
             }
             finally
@@ -296,14 +303,77 @@ namespace Certify.UI.Controls.ManagedCertificate
             }
         }
 
-        private void CSRKeyAlg_Changed(object sender, RoutedEventArgs e)
+        private void LoadCSRKeyAlgOptions()
         {
-            if (_isLoadingSelectedItemOptions)
+            if (CSRKeyAlgSelector == null)
             {
                 return;
             }
 
-            UpdateKeyTypeRecommendation();
+            var defaultKeyType = AppViewModel.Current.Preferences?.DefaultKeyType;
+            if (string.IsNullOrWhiteSpace(defaultKeyType))
+            {
+                defaultKeyType = Models.StandardKeyTypes.DefaultKeyType;
+            }
+
+            var options = new List<CSRKeyAlgOption>
+            {
+                new CSRKeyAlgOption { Id = null, DisplayText = $"Use Global Default ({Models.StandardKeyTypes.GetDisplayName(defaultKeyType)})" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.RSA256, DisplayText = "RSA 2048" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.RSA256_3072, DisplayText = "RSA 3072 (recommended)" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.RSA256_4096, DisplayText = "RSA 4096" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.ECDSA256, DisplayText = "ECDSA P-256" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.ECDSA384, DisplayText = "ECDSA P-384 (recommended)" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.ECDSA521, DisplayText = "ECDSA P-521 and SHA-512" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.MLDSA44, DisplayText = "ML-DSA-44" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.MLDSA65, DisplayText = "ML-DSA-65" },
+                new CSRKeyAlgOption { Id = Models.StandardKeyTypes.MLDSA87, DisplayText = "ML-DSA-87" }
+            };
+
+            var currentKeyAlg = ItemViewModel.SelectedItem?.RequestConfig?.CSRKeyAlg;
+            CSRKeyAlgOption selectedOption;
+            if (string.IsNullOrWhiteSpace(currentKeyAlg))
+            {
+                selectedOption = options[0];
+            }
+            else
+            {
+                selectedOption = options.FirstOrDefault(o => string.Equals(o.Id, currentKeyAlg, StringComparison.Ordinal));
+                if (selectedOption == null)
+                {
+                    selectedOption = new CSRKeyAlgOption
+                    {
+                        Id = currentKeyAlg,
+                        DisplayText = Models.StandardKeyTypes.GetDisplayName(currentKeyAlg)
+                    };
+                    options.Add(selectedOption);
+                }
+            }
+
+            CSRKeyAlgSelector.ItemsSource = options;
+            CSRKeyAlgSelector.SelectedItem = selectedOption;
+        }
+
+        private void CSRKeyAlgSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingSelectedItemOptions || ItemViewModel.SelectedItem?.RequestConfig == null)
+            {
+                return;
+            }
+
+            if (CSRKeyAlgSelector.SelectedItem is CSRKeyAlgOption selected)
+            {
+                var currentNormalized = string.IsNullOrWhiteSpace(ItemViewModel.SelectedItem.RequestConfig.CSRKeyAlg)
+                    ? null
+                    : ItemViewModel.SelectedItem.RequestConfig.CSRKeyAlg;
+
+                if (!string.Equals(currentNormalized, selected.Id, StringComparison.Ordinal))
+                {
+                    ItemViewModel.SelectedItem.RequestConfig.CSRKeyAlg = selected.Id;
+                }
+
+                UpdateKeyTypeRecommendation();
+            }
         }
 
         private void UpdateKeyTypeRecommendation()

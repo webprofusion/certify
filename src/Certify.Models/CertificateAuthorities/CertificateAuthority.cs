@@ -127,6 +127,27 @@ namespace Certify.Models
         public const string DefaultKeyType = RSA256_3072;
 
         /// <summary>
+        /// Default key type for new ACME account keys when no explicit key type is configured (ECDSA P-256 / ES256).
+        /// </summary>
+        public const string DefaultAccountKeyType = ECDSA256;
+
+        /// <summary>
+        /// Key types supported for generating new ACME account keys.
+        /// </summary>
+        public static readonly IReadOnlyList<string> AccountKeyTypes = new[]
+        {
+            ECDSA256,
+            ECDSA384,
+            ECDSA521,
+            RSA256,
+            RSA256_3072,
+            RSA256_4096,
+            MLDSA44,
+            MLDSA65,
+            MLDSA87
+        };
+
+        /// <summary>
         /// Returns a recommended stronger key type when the given key type is below current CA recommendations
         /// (RSA 2048 to RSA 3072, ECDSA P-256 to ECDSA P-384), or null when no change is recommended.
         /// </summary>

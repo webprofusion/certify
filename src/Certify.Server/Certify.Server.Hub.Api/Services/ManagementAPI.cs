@@ -958,6 +958,50 @@ namespace Certify.Server.Hub.Api.Services
         }
 
         /// <summary>
+        /// Updates an existing ACME account on the target instance (title and/or contact email).
+        /// </summary>
+        /// <param name="instanceId">The target instance identifier.</param>
+        /// <param name="storageKey">The storage key identifying the ACME account.</param>
+        /// <param name="registration">The updated account details.</param>
+        /// <param name="currentAuthContext">The current authentication context.</param>
+        /// <returns>An <see cref="ActionResult"/> indicating whether the update succeeded.</returns>
+        public async Task<ActionResult?> UpdateAcmeAccount(string instanceId, string storageKey, ContactRegistration registration, AuthContext? currentAuthContext)
+        {
+            var args = new KeyValuePair<string, string>[] {
+                        new("instanceId", instanceId),
+                        new("storageKey", storageKey),
+                        new("registration", JsonSerializer.Serialize(registration))
+                    };
+
+            // changing contact email calls out to the certificate authority
+            var result = await QueryInstance<ActionResult>(instanceId, args, ManagementHubCommands.UpdateAcmeAccount, TimeSpan.FromSeconds(90));
+
+            return result.Value ?? new ActionResult(result.Message ?? "The instance did not confirm that the account was updated. It may need to be updated to support editing ACME accounts.", false);
+        }
+
+        /// <summary>
+        /// Rolls over the key of an existing ACME account on the target instance.
+        /// </summary>
+        /// <param name="instanceId">The target instance identifier.</param>
+        /// <param name="storageKey">The storage key identifying the ACME account.</param>
+        /// <param name="request">The key change parameters (optional custom PEM key or target key type).</param>
+        /// <param name="currentAuthContext">The current authentication context.</param>
+        /// <returns>An <see cref="ActionResult"/> indicating whether the key change succeeded.</returns>
+        public async Task<ActionResult?> ChangeAcmeAccountKey(string instanceId, string storageKey, AccountKeyChangeRequest request, AuthContext? currentAuthContext)
+        {
+            var args = new KeyValuePair<string, string>[] {
+                        new("instanceId", instanceId),
+                        new("storageKey", storageKey),
+                        new("request", JsonSerializer.Serialize(request ?? new AccountKeyChangeRequest()))
+                    };
+
+            // account key rollover calls out to the certificate authority
+            var result = await QueryInstance<ActionResult>(instanceId, args, ManagementHubCommands.ChangeAcmeAccountKey, TimeSpan.FromSeconds(90));
+
+            return result.Value ?? new ActionResult(result.Message ?? "The instance did not confirm that the account key was changed. It may need to be updated to support ACME account key rollover.", false);
+        }
+
+        /// <summary>
         /// Removes an ACME account from the target instance.
         /// </summary>
         /// <param name="instanceId">The target instance identifier.</param>

@@ -55,6 +55,7 @@ namespace Certify.Service.Controllers
         public struct keyChange
         {
             public string newKeyPEM { get; set; }
+            public string newKeyType { get; set; }
         }
 
         [HttpPost, Route("changekey/{storageKey}")]
@@ -62,7 +63,7 @@ namespace Certify.Service.Controllers
         public async Task<Models.Config.ActionResult> ChangeKey(string storageKey, [FromBody] keyChange payload)
         {
             DebugLog();
-            return await _certifyManager.ChangeAccountKey(storageKey, payload.newKeyPEM);
+            return await _certifyManager.ChangeAccountKey(storageKey, payload.newKeyPEM, payload.newKeyType);
         }
 
         [HttpGet, Route("authorities")]

@@ -119,10 +119,14 @@ namespace Certify.UI.Controls.Settings
                 var button = sender as Button;
                 var account = button.DataContext as AccountDetails;
 
+                var defaultTitle = EditModel.MainViewModel.GetDefaultAccountTitle(account);
+                var customTitle = string.Equals(account.Title, defaultTitle, StringComparison.Ordinal) ? string.Empty : account.Title;
+
                 //present edit contact dialog
                 var d = new Windows.EditAccountDialog(new ContactRegistration
                 {
                     StorageKey = account.StorageKey,
+                    Title = customTitle,
                     AgreedToTermsAndConditions = true,
                     CertificateAuthorityId = account.CertificateAuthorityId,
                     EmailAddress = account.Email,
@@ -130,8 +134,9 @@ namespace Certify.UI.Controls.Settings
                     PreferredChain = account.PreferredChain,
                     EabKey = account.EabKey,
                     EabKeyAlgorithm = account.EabKeyAlgorithm,
-                    EabKeyId = account.EabKeyId
-                })
+                    EabKeyId = account.EabKeyId,
+                    AccountKeyType = account.AccountKeyType
+                }, account)
                 {
                     Owner = Window.GetWindow(this)
                 };
@@ -151,6 +156,7 @@ namespace Certify.UI.Controls.Settings
                     var text =
                         $"Account Email: {item.Email}\r\n" +
                         $"Account URI: {item.AccountURI}\r\n" +
+                        $"Account Key Type: {StandardKeyTypes.GetDisplayName(item.AccountKeyType)}\r\n" +
                         $"Account Fingerprint: {item.AccountFingerprint}\r\n" +
                         $"Account Key: \r\n{item.AccountKey}";
 

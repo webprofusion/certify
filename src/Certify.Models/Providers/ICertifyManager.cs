@@ -61,7 +61,7 @@ namespace Certify.Management
         Task<ActionResult> AddAccount(ContactRegistration reg);
         Task<ActionResult> UpdateAccountContact(string storageKey, ContactRegistration contact);
         Task<ActionResult> RemoveAccount(string storageKey, bool includeAccountDeactivation = false);
-        Task<ActionResult<AccountDetails>> ChangeAccountKey(string storageKey, string? newKeyPEM = null);
+        Task<ActionResult<AccountDetails>> ChangeAccountKey(string storageKey, string? newKeyPEM = null, string? newKeyType = null);
         Task<List<Certify.Models.Shared.Validation.DnsPersistDirectoryInfo>> GetDnsPersistDirectoryInfo();
 
         Task<List<StatusMessage>> TestChallenge(ILog log, ManagedCertificate managedCertificate, bool isPreviewMode, IProgress<RequestProgressState>? progress = null);

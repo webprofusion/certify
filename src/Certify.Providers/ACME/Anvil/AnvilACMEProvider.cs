@@ -330,13 +330,18 @@ namespace Certify.Providers.ACME.Anvil
             try
             {
                 var acc = await _acme.Account();
-                var results = await acc.Update(new string[] { (email.StartsWith("mailto:") ? email : "mailto:" + email) }, termsAgreed);
+                var trimmedEmail = email?.Trim() ?? string.Empty;
+                var contacts = string.IsNullOrEmpty(trimmedEmail)
+                    ? Array.Empty<string>()
+                    : new[] { trimmedEmail.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? trimmedEmail : "mailto:" + trimmedEmail };
+
+                var results = await acc.Update(contacts, termsAgreed);
                 if (results.Status == AccountStatus.Valid)
                 {
 
                     log?.Information($"Account updated.");
                     await PopulateSettingsFromCurrentAccount();
-                    _settings.AccountEmail = email;
+                    _settings.AccountEmail = trimmedEmail;
 
                     return new ActionResult<AccountDetails>
                     {
@@ -344,6 +349,7 @@ namespace Certify.Providers.ACME.Anvil
                         Result = new AccountDetails
                         {
                             AccountKey = _settings.AccountKey,
+                            AccountKeyType = GetStandardKeyType(_acme.AccountKey),
                             Email = _settings.AccountEmail,
                             AccountURI = _settings.AccountUri,
                             ID = _settings.AccountUri.Split('/').Last(),
@@ -366,15 +372,13 @@ namespace Certify.Providers.ACME.Anvil
             }
         }
 
-        public async Task<ActionResult<AccountDetails>> ChangeAccountKey(ILog log, string newKeyPEM = null)
+        public async Task<ActionResult<AccountDetails>> ChangeAccountKey(ILog log, string newKeyPEM = null, string newKeyType = null)
         {
             try
             {
+                IKey newKey;
 
-                // allocate new key and inform LE of key change
-                var newKey = KeyFactory.NewKey(KeyAlgorithm.ES256);
-
-                if (!string.IsNullOrEmpty(newKeyPEM))
+                if (!string.IsNullOrWhiteSpace(newKeyPEM))
                 {
                     try
                     {
@@ -382,8 +386,21 @@ namespace Certify.Providers.ACME.Anvil
                     }
                     catch
                     {
-                        return new ActionResult<AccountDetails>("Failed to use provide key for account rollover", false);
+                        return new ActionResult<AccountDetails>("Failed to use provided key for account rollover. A PEM (text) format RSA, ECDSA, or ML-DSA private key is required.", false);
                     }
+                }
+                else if (!string.IsNullOrWhiteSpace(newKeyType))
+                {
+                    if (!TryResolveKeyAlgorithm(newKeyType, out var keyAlg, out var rsaKeySize))
+                    {
+                        return new ActionResult<AccountDetails>($"The specified account key type '{newKeyType}' is not supported.", false);
+                    }
+
+                    newKey = KeyFactory.NewKey(keyAlg, rsaKeySize);
+                }
+                else
+                {
+                    newKey = KeyFactory.NewKey(KeyAlgorithm.ES256);
                 }
 
                 await _acme.ChangeKey(newKey);
@@ -397,6 +414,7 @@ namespace Certify.Providers.ACME.Anvil
                     Result = new AccountDetails
                     {
                         AccountKey = newKey.ToPem(),
+                        AccountKeyType = GetStandardKeyType(_acme.AccountKey),
                         AccountFingerprint = GetAccountFingerprintHex(_acme.AccountKey)
                     }
                 };
@@ -404,7 +422,8 @@ namespace Certify.Providers.ACME.Anvil
             }
             catch (Exception exp)
             {
-                return new ActionResult<AccountDetails>($"Failed to perform account key rollover. {exp.Message}", false);
+                var (_, _, message, _) = HandleAndLogAcmeException(log, exp);
+                return new ActionResult<AccountDetails>($"Failed to perform account key rollover. {message}", false);
             }
         }
 
@@ -456,6 +475,7 @@ namespace Certify.Providers.ACME.Anvil
                 {
                     ID = _settings.AccountUri.Split('/').Last(),
                     AccountKey = _settings.AccountKey,
+                    AccountKeyType = GetStandardKeyType(_acme.AccountKey),
                     AccountURI = _settings.AccountUri,
                     Email = _settings.AccountEmail,
                     AccountFingerprint = GetAccountFingerprintHex(_acme.AccountKey)
@@ -514,7 +534,7 @@ namespace Certify.Providers.ACME.Anvil
         /// <param name="log">  </param>
         /// <param name="email">  </param>
         /// <returns>  </returns>
-        public async Task<ActionResult<AccountDetails>> AddNewAccountAndAcceptTOS(ILog log, string email, string eabKeyId = null, string eabKey = null, string eabKeyAlg = null, string importAccountURI = null, string importAccountKey = null)
+        public async Task<ActionResult<AccountDetails>> AddNewAccountAndAcceptTOS(ILog log, string email, string eabKeyId = null, string eabKey = null, string eabKeyAlg = null, string importAccountURI = null, string importAccountKey = null, string accountKeyType = null)
         {
 
             try
@@ -534,7 +554,7 @@ namespace Certify.Providers.ACME.Anvil
                     }
                     catch
                     {
-                        return new ActionResult<AccountDetails>("The provided account key was invalid or not supported for import. A PEM (text) format RSA or ECDA private key is required.", false);
+                        return new ActionResult<AccountDetails>("The provided account key was invalid or not supported for import. A PEM (text) format RSA, ECDSA, or ML-DSA private key is required.", false);
                     }
 
                     _settings.AccountUri = importAccountURI;
@@ -548,6 +568,7 @@ namespace Certify.Providers.ACME.Anvil
                         Result = new AccountDetails
                         {
                             AccountKey = _settings.AccountKey,
+                            AccountKeyType = GetStandardKeyType(_acme.AccountKey),
                             Email = _settings.AccountEmail,
                             AccountURI = _settings.AccountUri,
                             ID = _settings.AccountUri.Split('/').Last(),
@@ -568,15 +589,24 @@ namespace Certify.Providers.ACME.Anvil
                         }
                         catch
                         {
-                            return new ActionResult<AccountDetails>("The provided account key was invalid or not supported. A PEM (text) format RSA or ECDA private key is required.", false);
+                            return new ActionResult<AccountDetails>("The provided account key was invalid or not supported. A PEM (text) format RSA, ECDSA, or ML-DSA private key is required.", false);
                         }
                     }
                     else
                     {
-                        // use current account key if enabled or new one will be generated
+                        // use current account key if enabled or generate a new one of the requested key type (defaulting to ES256)
                         if (_newContactUseCurrentAccountKey && !string.IsNullOrEmpty(_settings.AccountKey))
                         {
                             accKey = KeyFactory.FromPem(_settings.AccountKey);
+                        }
+                        else if (!string.IsNullOrWhiteSpace(accountKeyType))
+                        {
+                            if (!TryResolveKeyAlgorithm(accountKeyType, out var accountKeyAlg, out var accountRsaKeySize))
+                            {
+                                return new ActionResult<AccountDetails>($"The specified account key type '{accountKeyType}' is not supported.", false);
+                            }
+
+                            accKey = KeyFactory.NewKey(accountKeyAlg, accountRsaKeySize);
                         }
 
                         // start new account context, create new account (with new key, if not enabled)
@@ -606,6 +636,7 @@ namespace Certify.Providers.ACME.Anvil
                         Result = new AccountDetails
                         {
                             AccountKey = _settings.AccountKey,
+                            AccountKeyType = GetStandardKeyType(_acme.AccountKey),
                             Email = _settings.AccountEmail,
                             AccountURI = _settings.AccountUri,
                             ID = _settings.AccountUri.Split('/').Last(),
@@ -628,6 +659,97 @@ namespace Certify.Providers.ACME.Anvil
             var accountFingerprintBytes = JwsConvert.FromBase64String(accKey.Thumbprint());
             var accountFingerprintHex = $"SHA256 {BitConverter.ToString(accountFingerprintBytes).Replace("-", ":").ToUpper()}";
             return accountFingerprintHex;
+        }
+
+        /// <summary>
+        /// Maps a <see cref="StandardKeyTypes"/> identifier (or common JOSE algorithm alias such as ES256 or ML-DSA-65)
+        /// to an Anvil <see cref="KeyAlgorithm"/> and optional RSA key size.
+        /// </summary>
+        public static bool TryResolveKeyAlgorithm(string keyType, out KeyAlgorithm algorithm, out int? rsaKeySize)
+        {
+            algorithm = default;
+            rsaKeySize = null;
+
+            if (string.IsNullOrWhiteSpace(keyType))
+            {
+                return false;
+            }
+
+            switch (keyType.Trim().ToUpperInvariant())
+            {
+                case StandardKeyTypes.RSA256:
+                case "RSA2048":
+                    algorithm = KeyAlgorithm.RS256;
+                    rsaKeySize = 2048;
+                    return true;
+                case StandardKeyTypes.RSA256_3072:
+                case "RSA3072":
+                    algorithm = KeyAlgorithm.RS256;
+                    rsaKeySize = 3072;
+                    return true;
+                case StandardKeyTypes.RSA256_4096:
+                case "RSA4096":
+                    algorithm = KeyAlgorithm.RS256;
+                    rsaKeySize = 4096;
+                    return true;
+                case StandardKeyTypes.ECDSA256:
+                case "ES256":
+                    algorithm = KeyAlgorithm.ES256;
+                    return true;
+                case StandardKeyTypes.ECDSA384:
+                case "ES384":
+                    algorithm = KeyAlgorithm.ES384;
+                    return true;
+                case StandardKeyTypes.ECDSA521:
+                case "ES512":
+                    algorithm = KeyAlgorithm.ES512;
+                    return true;
+                case StandardKeyTypes.MLDSA44:
+                case "ML-DSA-44":
+                    algorithm = KeyAlgorithm.MLDSA44;
+                    return true;
+                case StandardKeyTypes.MLDSA65:
+                case "ML-DSA-65":
+                    algorithm = KeyAlgorithm.MLDSA65;
+                    return true;
+                case StandardKeyTypes.MLDSA87:
+                case "ML-DSA-87":
+                    algorithm = KeyAlgorithm.MLDSA87;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Returns the <see cref="StandardKeyTypes"/> identifier for an Anvil <see cref="IKey"/>.
+        /// </summary>
+        public static string GetStandardKeyType(IKey key)
+        {
+            if (key == null)
+            {
+                return null;
+            }
+
+            switch (key.Algorithm)
+            {
+                case KeyAlgorithm.ES256:
+                    return StandardKeyTypes.ECDSA256;
+                case KeyAlgorithm.ES384:
+                    return StandardKeyTypes.ECDSA384;
+                case KeyAlgorithm.ES512:
+                    return StandardKeyTypes.ECDSA521;
+                case KeyAlgorithm.MLDSA44:
+                    return StandardKeyTypes.MLDSA44;
+                case KeyAlgorithm.MLDSA65:
+                    return StandardKeyTypes.MLDSA65;
+                case KeyAlgorithm.MLDSA87:
+                    return StandardKeyTypes.MLDSA87;
+                case KeyAlgorithm.RS256:
+                    return Certify.Shared.Core.Utils.PKI.CSRUtils.GetPrivateKeyType(key.ToPem()) ?? StandardKeyTypes.RSA256;
+                default:
+                    return null;
+            }
         }
 
         private (bool exceptionHandled, bool abandonRequest, string message, Exception unwrappedException) HandleAndLogAcmeException(ILog itemLog, Exception exp)
@@ -1684,54 +1806,17 @@ namespace Certify.Providers.ACME.Anvil
 
             // generate temp keypair for signing CSR, default to RSA 256, 3072. Popular Microsoft products such as Exchange do not support ECDSA keys
             var keyAlg = KeyAlgorithm.RS256;
-            var rsaKeySize = 3072;
+            int? rsaKeySize = 3072;
 
             var config = managedCertificate.RequestConfig;
 
             // use item specific key type if set, or global default key type setting if present 
             var preferredKeyType = !string.IsNullOrEmpty(config.CSRKeyAlg) ? config.CSRKeyAlg : defaultKeyType;
 
-            if (!string.IsNullOrEmpty(preferredKeyType))
+            if (TryResolveKeyAlgorithm(preferredKeyType, out var resolvedKeyAlg, out var resolvedRsaKeySize))
             {
-                if (preferredKeyType == StandardKeyTypes.RSA256)
-                {
-                    keyAlg = KeyAlgorithm.RS256;
-                    rsaKeySize = 2048;
-                }
-                else if (preferredKeyType == StandardKeyTypes.RSA256_3072)
-                {
-                    keyAlg = KeyAlgorithm.RS256;
-                    rsaKeySize = 3072;
-                }
-                else if (preferredKeyType == StandardKeyTypes.RSA256_4096)
-                {
-                    keyAlg = KeyAlgorithm.RS256;
-                    rsaKeySize = 4096;
-                }
-                else if (preferredKeyType == StandardKeyTypes.ECDSA256)
-                {
-                    keyAlg = KeyAlgorithm.ES256;
-                }
-                else if (preferredKeyType == StandardKeyTypes.ECDSA384)
-                {
-                    keyAlg = KeyAlgorithm.ES384;
-                }
-                else if (preferredKeyType == StandardKeyTypes.ECDSA521)
-                {
-                    keyAlg = KeyAlgorithm.ES512;
-                }
-                else if (preferredKeyType == StandardKeyTypes.MLDSA44)
-                {
-                    keyAlg = KeyAlgorithm.MLDSA44;
-                }
-                else if (preferredKeyType == StandardKeyTypes.MLDSA65)
-                {
-                    keyAlg = KeyAlgorithm.MLDSA65;
-                }
-                else if (preferredKeyType == StandardKeyTypes.MLDSA87)
-                {
-                    keyAlg = KeyAlgorithm.MLDSA87;
-                }
+                keyAlg = resolvedKeyAlg;
+                rsaKeySize = resolvedRsaKeySize;
             }
 
             IKey csrKey = null;

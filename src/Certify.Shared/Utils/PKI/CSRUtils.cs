@@ -291,5 +291,91 @@ namespace Certify.Shared.Core.Utils.PKI
 
             return null;
         }
+
+        /// <summary>
+        /// Generates a new PKCS#8 PEM-encoded private key for the given <see cref="Certify.Models.StandardKeyTypes"/>
+        /// identifier (defaults to <see cref="Certify.Models.StandardKeyTypes.DefaultAccountKeyType"/> when null/empty).
+        /// </summary>
+        public static string GeneratePrivateKeyPem(string keyType = null)
+        {
+            var effectiveKeyType = string.IsNullOrWhiteSpace(keyType)
+                ? Certify.Models.StandardKeyTypes.DefaultAccountKeyType
+                : keyType.Trim().ToUpperInvariant();
+
+            var random = new Org.BouncyCastle.Security.SecureRandom();
+            AsymmetricCipherKeyPair keyPair;
+
+            switch (effectiveKeyType)
+            {
+                case Certify.Models.StandardKeyTypes.ECDSA256:
+                case "ES256":
+                    keyPair = GenerateEcKeyPair("P-256", random);
+                    break;
+                case Certify.Models.StandardKeyTypes.ECDSA384:
+                case "ES384":
+                    keyPair = GenerateEcKeyPair("P-384", random);
+                    break;
+                case Certify.Models.StandardKeyTypes.ECDSA521:
+                case "ES512":
+                    keyPair = GenerateEcKeyPair("P-521", random);
+                    break;
+                case Certify.Models.StandardKeyTypes.RSA256:
+                case "RSA2048":
+                    keyPair = GenerateRsaKeyPair(2048, random);
+                    break;
+                case Certify.Models.StandardKeyTypes.RSA256_3072:
+                case "RSA3072":
+                    keyPair = GenerateRsaKeyPair(3072, random);
+                    break;
+                case Certify.Models.StandardKeyTypes.RSA256_4096:
+                case "RSA4096":
+                    keyPair = GenerateRsaKeyPair(4096, random);
+                    break;
+                case Certify.Models.StandardKeyTypes.MLDSA44:
+                case "ML-DSA-44":
+                    keyPair = GenerateMLDsaKeyPair(Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_44, random);
+                    break;
+                case Certify.Models.StandardKeyTypes.MLDSA65:
+                case "ML-DSA-65":
+                    keyPair = GenerateMLDsaKeyPair(Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65, random);
+                    break;
+                case Certify.Models.StandardKeyTypes.MLDSA87:
+                case "ML-DSA-87":
+                    keyPair = GenerateMLDsaKeyPair(Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_87, random);
+                    break;
+                default:
+                    throw new ArgumentException($"Unsupported key type '{keyType}'.", nameof(keyType));
+            }
+
+            var keyData = PrivateKeyInfoFactory.CreatePrivateKeyInfo(keyPair.Private).ToAsn1Object().GetEncoded();
+            using var sr = new StringWriter();
+            var pemWriter = new Org.BouncyCastle.OpenSsl.PemWriter(sr);
+            pemWriter.WriteObject(new PemObject("PRIVATE KEY", keyData));
+            return sr.ToString();
+        }
+
+        private static AsymmetricCipherKeyPair GenerateEcKeyPair(string curveName, Org.BouncyCastle.Security.SecureRandom random)
+        {
+            var generator = Org.BouncyCastle.Security.GeneratorUtilities.GetKeyPairGenerator("ECDSA");
+            var generatorParams = new Org.BouncyCastle.Crypto.Parameters.ECKeyGenerationParameters(
+                Org.BouncyCastle.Crypto.EC.CustomNamedCurves.GetOid(curveName),
+                random);
+            generator.Init(generatorParams);
+            return generator.GenerateKeyPair();
+        }
+
+        private static AsymmetricCipherKeyPair GenerateRsaKeyPair(int keySize, Org.BouncyCastle.Security.SecureRandom random)
+        {
+            var generator = Org.BouncyCastle.Security.GeneratorUtilities.GetKeyPairGenerator("RSA");
+            generator.Init(new KeyGenerationParameters(random, keySize));
+            return generator.GenerateKeyPair();
+        }
+
+        private static AsymmetricCipherKeyPair GenerateMLDsaKeyPair(Org.BouncyCastle.Crypto.Parameters.MLDsaParameters parameters, Org.BouncyCastle.Security.SecureRandom random)
+        {
+            var generator = new Org.BouncyCastle.Crypto.Generators.MLDsaKeyPairGenerator();
+            generator.Init(new Org.BouncyCastle.Crypto.Parameters.MLDsaKeyGenerationParameters(random, parameters));
+            return generator.GenerateKeyPair();
+        }
     }
 }

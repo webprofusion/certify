@@ -12,22 +12,53 @@ namespace Certify.CLI
 
         internal async Task AddACMEAccount(string[] args)
         {
-            var isStaging = args.Contains("--staging");
-            args = args.Where(a => a != "--staging").ToArray();
+            var isStaging = false;
+            string accountKeyType = null;
+            var positionalArgs = new List<string>();
 
-            if (args.Length < 4)
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], "--staging", StringComparison.OrdinalIgnoreCase))
+                {
+                    isStaging = true;
+                }
+                else if (string.Equals(args[i], "--key-type", StringComparison.OrdinalIgnoreCase) || string.Equals(args[i], "--keytype", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.WriteLine("Missing value for --key-type.");
+                        return;
+                    }
+
+                    accountKeyType = args[++i];
+                }
+                else if (args[i].StartsWith("--key-type=", StringComparison.OrdinalIgnoreCase))
+                {
+                    accountKeyType = args[i].Substring("--key-type=".Length);
+                }
+                else if (args[i].StartsWith("--keytype=", StringComparison.OrdinalIgnoreCase))
+                {
+                    accountKeyType = args[i].Substring("--keytype=".Length);
+                }
+                else
+                {
+                    positionalArgs.Add(args[i]);
+                }
+            }
+
+            if (positionalArgs.Count < 4)
             {
                 Console.WriteLine("Not enough arguments");
                 return;
             }
 
-            var certificateAuthorityId = args[2];
-            var email = args[3];
+            var certificateAuthorityId = positionalArgs[2];
+            var email = positionalArgs[3];
 
-            var eabKeyId = args.Length >= 5 ? args[4] : null;
-            var eabKey = args.Length >= 6 ? args[5] : null;
+            var eabKeyId = positionalArgs.Count >= 5 ? positionalArgs[4] : null;
+            var eabKey = positionalArgs.Count >= 6 ? positionalArgs[5] : null;
 
-            var result = await AddACMEAccount(certificateAuthorityId, email, eabKeyId, eabKey, isStaging);
+            var result = await AddACMEAccount(certificateAuthorityId, email, eabKeyId, eabKey, isStaging, accountKeyType);
 
             if (result.IsSuccess)
             {
@@ -39,7 +70,7 @@ namespace Certify.CLI
             }
         }
 
-        private async Task<Models.Config.ActionResult> AddACMEAccount(string certificateAuthorityId, string email, string eabKeyId, string eabKey, bool isStaging)
+        private async Task<Models.Config.ActionResult> AddACMEAccount(string certificateAuthorityId, string email, string eabKeyId, string eabKey, bool isStaging, string accountKeyType = null)
         {
             var accountReg = new ContactRegistration
             {
@@ -48,6 +79,7 @@ namespace Certify.CLI
                 EabKeyId = eabKeyId,
                 EabKey = eabKey,
                 IsStaging = isStaging,
+                AccountKeyType = string.IsNullOrWhiteSpace(accountKeyType) ? StandardKeyTypes.DefaultAccountKeyType : accountKeyType,
                 AgreedToTermsAndConditions = true
             };
             var result = await _certifyClient.AddAccount(accountReg);

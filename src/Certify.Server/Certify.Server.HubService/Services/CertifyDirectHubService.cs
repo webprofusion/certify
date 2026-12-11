@@ -184,7 +184,7 @@ namespace Certify.Server.HubService.Services
         public Task<ActionResult> AddAccount(ContactRegistration contact, AuthContext? authContext = null) => throw new NotImplementedException();
         public Task<List<CertificateRequestResult>> BeginAutoRenewal(RenewalSettings settings, AuthContext? authContext = null) => throw new NotImplementedException();
         public Task<CertificateRequestResult> BeginCertificateRequest(string managedItemId, bool resumePaused, bool isInteractive, AuthContext? authContext = null) => throw new NotImplementedException();
-        public Task<ActionResult> ChangeAccountKey(string storageKey, string? newKeyPEM = null, AuthContext? authContext = null) => throw new NotImplementedException();
+        public Task<ActionResult> ChangeAccountKey(string storageKey, string? newKeyPEM = null, string? newKeyType = null, AuthContext? authContext = null) => throw new NotImplementedException();
 
         public Task<UpdateCheck> CheckForUpdates(AuthContext? authContext = null) => throw new NotImplementedException();
 

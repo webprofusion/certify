@@ -113,5 +113,83 @@ namespace Certify.Tests.Core.Unit.Tests
             Assert.AreEqual(AccountKey, account.AccountKey);
             Assert.AreEqual(EabKey, account.EabKey);
         }
+
+        [TestMethod]
+        public async Task UpdateAcmeAccountCommand_UpdatesCustomTitleWithoutCallingCaWhenEmailUnchanged()
+        {
+            var storedJson = JsonConvert.SerializeObject(new AccountDetails
+            {
+                StorageKey = "acct-1",
+                ID = "acct-1",
+                CertificateAuthorityId = StandardCertAuthorities.LETS_ENCRYPT,
+                IsStagingAccount = true,
+                Email = "admin@example.com",
+                AccountURI = "https://acme.example.com/acct/1",
+                AccountFingerprint = "ab:cd",
+                AccountKey = AccountKey
+            });
+            StoredCredential? savedCredential = null;
+
+            var credentials = new Mock<ICredentialsManager>();
+            credentials
+                .Setup(c => c.GetCredentials(StandardAuthTypes.STANDARD_ACME_ACCOUNT, null))
+                .ReturnsAsync([new StoredCredential { StorageKey = "acct-1", Title = "letsencrypt.org_Staging" }]);
+            credentials
+                .Setup(c => c.GetUnlockedCredential("acct-1"))
+                .ReturnsAsync(() => storedJson);
+            credentials
+                .Setup(c => c.Update(It.IsAny<StoredCredential>()))
+                .Callback<StoredCredential>(c =>
+                {
+                    savedCredential = c;
+                    storedJson = c.Secret;
+                })
+                .ReturnsAsync((StoredCredential c) => c);
+
+            var manager = new CertifyManager();
+            typeof(CertifyManager).GetField("_credentialsManager", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(manager, credentials.Object);
+
+            var registration = new ContactRegistration
+            {
+                StorageKey = "acct-1",
+                Title = "Staging ML-DSA Test",
+                EmailAddress = "admin@example.com",
+                AgreedToTermsAndConditions = true
+            };
+
+            var cmd = new InstanceCommandRequest(ManagementHubCommands.UpdateAcmeAccount, [
+                new("storageKey", "acct-1"),
+                new("registration", System.Text.Json.JsonSerializer.Serialize(registration))
+            ]);
+
+            var result = await manager.PerformHubCommandWithResult(cmd);
+
+            var action = (ActionResult)result.ObjectValue;
+            Assert.IsTrue(action.IsSuccess, action.Message);
+            Assert.IsNotNull(savedCredential);
+            Assert.AreEqual("Staging ML-DSA Test", savedCredential.Title);
+
+            var savedAccount = JsonConvert.DeserializeObject<AccountDetails>(savedCredential.Secret);
+            Assert.IsNotNull(savedAccount);
+            Assert.AreEqual("Staging ML-DSA Test", savedAccount.Title);
+            Assert.AreEqual("admin@example.com", savedAccount.Email);
+        }
+
+        [TestMethod]
+        public async Task ChangeAcmeAccountKeyCommand_ReturnsPlainActionResultWithoutSecrets()
+        {
+            var manager = CreateManager();
+
+            var cmd = new InstanceCommandRequest(ManagementHubCommands.ChangeAcmeAccountKey, [
+                new("storageKey", "acct-1"),
+                new("request", System.Text.Json.JsonSerializer.Serialize(new AccountKeyChangeRequest { NewKeyType = StandardKeyTypes.MLDSA44 }))
+            ]);
+
+            var result = await manager.PerformHubCommandWithResult(cmd);
+
+            Assert.IsInstanceOfType<ActionResult>(result.ObjectValue);
+            Assert.IsFalse(result.ObjectValue is ActionResult<AccountDetails>, "key change hub reply should never carry AccountDetails/secrets");
+            Assert.IsFalse(result.Value.Contains(AccountKey));
+        }
     }
 }

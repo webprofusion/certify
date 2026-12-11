@@ -16,7 +16,6 @@
     <UserControl.Resources>
         <utils:InverseBooleanConverter x:Key="InvBoolConverter" />
         <utils:NullVisibilityConverter x:Key="NullCollapsedConverter" />
-        <utils:CSRAlgCheckedConverter x:Key="CSRCheckedConverter" />
         <utils:ManagedCertificateHealthVisibilityConverter x:Key="HealthVisibleConverter" />
         <utils:NullVisibilityConverter
             x:Key="NullVisibleConverter"
@@ -174,69 +173,14 @@
                                 <StackPanel Visibility="{Binding SelectedItem.RequestConfig.CustomPrivateKey, Converter={StaticResource ResourceKey=NullVisibleConverter}}">
 
                                     <StackPanel Margin="0,0,0,0">
-                                        <RadioButton
-                                            x:Name="CSROption_RS256"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="RSA 2048"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=RS256}" />
-                                        <RadioButton
-                                            x:Name="CSROption_RS256_3072"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="RSA 3072 (recommended)"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=RS256_3072}" />
-                                        <RadioButton
-                                            x:Name="CSROption_RS256_4096"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="RSA 4096"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=RS256_4096}" />
-                                        <RadioButton
-                                            x:Name="CSROption_ECDSA256"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="ECDSA P-256"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=ECDSA256}" />
-                                        <RadioButton
-                                            x:Name="CSROption_ECDSA384"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="ECDSA P-384 (recommended)"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=ECDSA384}" />
-                                        <RadioButton
-                                            x:Name="CSROption_ECDSA521"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="ECDSA P-521 and SHA-512"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=ECDSA521}" />
-                                        <RadioButton
-                                            x:Name="CSROption_MLDSA44"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="ML-DSA-44"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=MLDSA44}" />
-                                        <RadioButton
-                                            x:Name="CSROption_MLDSA65"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="ML-DSA-65"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=MLDSA65}" />
-                                        <RadioButton
-                                            x:Name="CSROption_MLDSA87"
-                                            Margin="8,0,0,4"
-                                            Checked="CSRKeyAlg_Changed"
-                                            Content="ML-DSA-87"
-                                            GroupName="CSRAlg"
-                                            IsChecked="{Binding SelectedItem.RequestConfig.CSRKeyAlg, Converter={StaticResource CSRCheckedConverter}, ConverterParameter=MLDSA87}" />
+                                        <ComboBox
+                                            x:Name="CSRKeyAlgSelector"
+                                            Width="300"
+                                            Margin="8,4,0,4"
+                                            HorizontalAlignment="Left"
+                                            DisplayMemberPath="DisplayText"
+                                            SelectedValuePath="Id"
+                                            SelectionChanged="CSRKeyAlgSelector_SelectionChanged" />
                                         <TextBlock
                                             x:Name="KeyTypeRecommendation"
                                             Margin="8,8,0,4"

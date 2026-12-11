@@ -855,9 +855,9 @@ namespace Certify.Client
             return JsonConvert.DeserializeObject<ActionResult>(await result.Content.ReadAsStringAsync());
         }
 
-        public async Task<ActionResult> ChangeAccountKey(string storageKey, string newKeyPEM, AuthContext authContext = null)
+        public async Task<ActionResult> ChangeAccountKey(string storageKey, string newKeyPEM = null, string newKeyType = null, AuthContext authContext = null)
         {
-            var result = await PostAsync($"accounts/changekey/{storageKey}", new { newKeyPem = newKeyPEM }, authContext);
+            var result = await PostAsync($"accounts/changekey/{storageKey}", new { newKeyPem = newKeyPEM, newKeyType = newKeyType }, authContext);
             return JsonConvert.DeserializeObject<ActionResult>(await result.Content.ReadAsStringAsync());
         }
 

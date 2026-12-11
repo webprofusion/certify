@@ -18,7 +18,7 @@ namespace Certify.Models.Providers
 
         Task<string> GetAcmeAccountStatus();
 
-        Task<ActionResult<AccountDetails>> AddNewAccountAndAcceptTOS(ILog log, string email, string eabKeyId = null, string eabKey = null, string eabKeyAlg = null, string importAccountURI = null, string importAccountKey = null);
+        Task<ActionResult<AccountDetails>> AddNewAccountAndAcceptTOS(ILog log, string email, string eabKeyId = null, string eabKey = null, string eabKeyAlg = null, string importAccountURI = null, string importAccountKey = null, string accountKeyType = null);
 
         Task<bool> DeactivateAccount(ILog log);
 
@@ -34,7 +34,7 @@ namespace Certify.Models.Providers
 
         Task<StatusMessage> RevokeCertificate(ILog log, ManagedCertificate managedCertificate);
 
-        Task<ActionResult<AccountDetails>> ChangeAccountKey(ILog log, string newKeyPEM = null);
+        Task<ActionResult<AccountDetails>> ChangeAccountKey(ILog log, string newKeyPEM = null, string newKeyType = null);
 
         Task<RenewalInfo> GetRenewalInfo(string certificateId);
     }

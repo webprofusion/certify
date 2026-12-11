@@ -97,6 +97,12 @@ namespace Certify.UI.ViewModel
         /// </summary>
         public ObservableCollection<AccountDetails> AccountDetails = [];
 
+        public string GetDefaultAccountTitle(AccountDetails account)
+        {
+            var ca = CertificateAuthorities.FirstOrDefault(c => c.Id == account.CertificateAuthorityId);
+            return $"{ca?.Title.AsNullWhenBlank() ?? "[Unknown CA]"} [{(account.IsStagingAccount ? "Staging" : "Production")}]";
+        }
+
         /// <summary>
         /// Refresh cached list of ACME accounts
         /// </summary>
@@ -117,8 +123,10 @@ namespace Certify.UI.ViewModel
             var tmpList = new List<AccountDetails>();
             foreach (var a in list)
             {
-                var ca = CertificateAuthorities.FirstOrDefault(c => c.Id == a.CertificateAuthorityId);
-                a.Title = $"{ca?.Title.AsNullWhenBlank() ?? "[Unknown CA]"} [{(a.IsStagingAccount ? "Staging" : "Production")}]";
+                if (string.IsNullOrWhiteSpace(a.Title))
+                {
+                    a.Title = GetDefaultAccountTitle(a);
+                }
                 tmpList.Add(a);
             }
 
@@ -215,9 +223,15 @@ namespace Certify.UI.ViewModel
             return result;
         }
 
-        internal async Task<ActionResult> ChangeAccountKey(string storageKey, string newKeyPem)
+        internal async Task<ActionResult> ChangeAccountKey(string storageKey, string newKeyPem, string newKeyType = null)
         {
-            var result = await _certifyClient.ChangeAccountKey(storageKey, newKeyPem);
+            var result = await _certifyClient.ChangeAccountKey(storageKey, newKeyPem, newKeyType);
+
+            if (result?.IsSuccess == true)
+            {
+                await RefreshAccountsList();
+            }
+
             return result;
         }
 

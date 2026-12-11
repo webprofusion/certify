@@ -1,0 +1,186 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using Certify.ACME.Anvil;
+using Certify.Models;
+using Certify.Providers.ACME.Anvil;
+using Certify.Shared.Core.Utils.PKI;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Certify.Core.Tests.Unit
+{
+    [TestClass]
+    public class AccountKeyTypeTests
+    {
+        [TestMethod]
+        public void ContactRegistrationDefaultsToEcdsa256()
+        {
+            var reg = new ContactRegistration();
+            Assert.AreEqual(StandardKeyTypes.ECDSA256, reg.AccountKeyType);
+            Assert.AreEqual(StandardKeyTypes.DefaultAccountKeyType, reg.AccountKeyType);
+        }
+
+        [TestMethod]
+        [DataRow(StandardKeyTypes.ECDSA256, KeyAlgorithm.ES256, null)]
+        [DataRow("ES256", KeyAlgorithm.ES256, null)]
+        [DataRow(StandardKeyTypes.ECDSA384, KeyAlgorithm.ES384, null)]
+        [DataRow("ES384", KeyAlgorithm.ES384, null)]
+        [DataRow(StandardKeyTypes.ECDSA521, KeyAlgorithm.ES512, null)]
+        [DataRow("ES512", KeyAlgorithm.ES512, null)]
+        [DataRow(StandardKeyTypes.RSA256, KeyAlgorithm.RS256, 2048)]
+        [DataRow(StandardKeyTypes.RSA256_3072, KeyAlgorithm.RS256, 3072)]
+        [DataRow(StandardKeyTypes.RSA256_4096, KeyAlgorithm.RS256, 4096)]
+        [DataRow(StandardKeyTypes.MLDSA44, KeyAlgorithm.MLDSA44, null)]
+        [DataRow("ML-DSA-44", KeyAlgorithm.MLDSA44, null)]
+        [DataRow(StandardKeyTypes.MLDSA65, KeyAlgorithm.MLDSA65, null)]
+        [DataRow("ml-dsa-65", KeyAlgorithm.MLDSA65, null)]
+        [DataRow(StandardKeyTypes.MLDSA87, KeyAlgorithm.MLDSA87, null)]
+        [DataRow("ML-DSA-87", KeyAlgorithm.MLDSA87, null)]
+        public void TryResolveKeyAlgorithmMapsSupportedTypes(string keyType, KeyAlgorithm expectedAlgorithm, int? expectedRsaKeySize)
+        {
+            Assert.IsTrue(AnvilACMEProvider.TryResolveKeyAlgorithm(keyType, out var alg, out var rsaSize));
+            Assert.AreEqual(expectedAlgorithm, alg);
+            Assert.AreEqual(expectedRsaKeySize, rsaSize);
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("   ")]
+        [DataRow("UNKNOWN_ALG")]
+        public void TryResolveKeyAlgorithmRejectsUnknownTypes(string? keyType)
+        {
+            Assert.IsFalse(AnvilACMEProvider.TryResolveKeyAlgorithm(keyType, out _, out _));
+        }
+
+        [TestMethod]
+        public void GeneratePrivateKeyPemRoundTripsAllAccountKeyTypes()
+        {
+            // null defaults to ES256 (ECDSA256)
+            var defaultPem = CSRUtils.GeneratePrivateKeyPem(null);
+            Assert.AreEqual(StandardKeyTypes.ECDSA256, CSRUtils.GetPrivateKeyType(defaultPem));
+
+            foreach (var keyType in StandardKeyTypes.AccountKeyTypes)
+            {
+                var pem = CSRUtils.GeneratePrivateKeyPem(keyType);
+                Assert.Contains("BEGIN PRIVATE KEY", pem);
+                Assert.AreEqual(keyType, CSRUtils.GetPrivateKeyType(pem), $"Unexpected key type detected for {keyType}");
+
+                // Ensure Anvil can also import the generated PEM and compute a JWK thumbprint
+                var anvilKey = KeyFactory.FromPem(pem);
+                Assert.AreEqual(keyType, AnvilACMEProvider.GetStandardKeyType(anvilKey));
+                Assert.IsFalse(string.IsNullOrWhiteSpace(anvilKey.Thumbprint()));
+            }
+        }
+
+        [TestMethod]
+        [DataRow(StandardKeyTypes.MLDSA44)]
+        [DataRow(StandardKeyTypes.MLDSA65)]
+        [DataRow(StandardKeyTypes.MLDSA87)]
+        public async Task AddNewAccountCanImportMlDsaAccountKey(string keyType)
+        {
+            var pem = CSRUtils.GeneratePrivateKeyPem(keyType);
+            var tempDir = Path.Combine(Path.GetTempPath(), "certify-mldsa-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+
+            try
+            {
+                var provider = new AnvilACMEProvider(new AnvilACMEProviderSettings
+                {
+                    AcmeBaseUri = "https://acme-staging-v02.api.letsencrypt.org/directory",
+                    ServiceSettingsBasePath = tempDir,
+                    LegacySettingsPath = tempDir
+                });
+
+                await provider.InitProvider();
+
+                var result = await provider.AddNewAccountAndAcceptTOS(
+                    log: null,
+                    email: "test@example.com",
+                    importAccountURI: "https://acme-staging-v02.api.letsencrypt.org/acme/acct/12345",
+                    importAccountKey: pem);
+
+                Assert.IsTrue(result.IsSuccess, result.Message);
+                Assert.IsNotNull(result.Result);
+                Assert.AreEqual(keyType, result.Result.AccountKeyType);
+                Assert.StartsWith("SHA256 ", result.Result.AccountFingerprint);
+                Assert.AreEqual(pem, result.Result.AccountKey);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [TestMethod]
+        public async Task AddNewAccountRejectsUnsupportedAccountKeyType()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "certify-mldsa-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+
+            try
+            {
+                var provider = new AnvilACMEProvider(new AnvilACMEProviderSettings
+                {
+                    AcmeBaseUri = "https://acme-staging-v02.api.letsencrypt.org/directory",
+                    ServiceSettingsBasePath = tempDir,
+                    LegacySettingsPath = tempDir
+                });
+
+                await provider.InitProvider();
+
+                var result = await provider.AddNewAccountAndAcceptTOS(
+                    log: null,
+                    email: "test@example.com",
+                    accountKeyType: "NOT_A_KEY_TYPE");
+
+                Assert.IsFalse(result.IsSuccess);
+                Assert.Contains("not supported", result.Message);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [TestMethod]
+        public async Task ChangeAccountKeyRejectsUnsupportedKeyTypeAndInvalidPem()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "certify-mldsa-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+
+            try
+            {
+                var provider = new AnvilACMEProvider(new AnvilACMEProviderSettings
+                {
+                    AcmeBaseUri = "https://acme-staging-v02.api.letsencrypt.org/directory",
+                    ServiceSettingsBasePath = tempDir,
+                    LegacySettingsPath = tempDir
+                });
+
+                await provider.InitProvider();
+
+                var badTypeResult = await provider.ChangeAccountKey(log: null, newKeyPEM: null, newKeyType: "BAD_TYPE");
+                Assert.IsFalse(badTypeResult.IsSuccess);
+                Assert.Contains("not supported", badTypeResult.Message);
+
+                var badPemResult = await provider.ChangeAccountKey(log: null, newKeyPEM: "not a valid pem", newKeyType: null);
+                Assert.IsFalse(badPemResult.IsSuccess);
+                Assert.Contains("Failed to use provided key", badPemResult.Message);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+    }
+}

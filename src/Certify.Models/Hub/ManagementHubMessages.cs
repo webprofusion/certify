@@ -40,6 +40,8 @@ namespace Certify.Models.Hub
 
         public const string GetAcmeAccounts = "GetAcmeAccounts";
         public const string AddAcmeAccount = "AddAcmeAccount";
+        public const string UpdateAcmeAccount = "UpdateAcmeAccount";
+        public const string ChangeAcmeAccountKey = "ChangeAcmeAccountKey";
         public const string RemoveAcmeAccount = "RemoveAcmeAccount";
 
         /// <summary>

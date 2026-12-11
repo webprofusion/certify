@@ -1335,6 +1335,29 @@ namespace Certify.Management
 
                 val = await AddAccount(registration);
             }
+            else if (arg.CommandType == ManagementHubCommands.UpdateAcmeAccount)
+            {
+                var args = JsonSerializer.Deserialize<KeyValuePair<string, string>[]>(arg.Value, JsonOptions.DefaultJsonSerializerOptions);
+                var storageKeyArg = args.FirstOrDefault(a => a.Key == "storageKey");
+                var registrationArg = args.FirstOrDefault(a => a.Key == "registration");
+                var registration = JsonSerializer.Deserialize<ContactRegistration>(registrationArg.Value, JsonOptions.DefaultJsonSerializerOptions);
+
+                val = await UpdateAccountContact(storageKeyArg.Value, registration);
+            }
+            else if (arg.CommandType == ManagementHubCommands.ChangeAcmeAccountKey)
+            {
+                var args = JsonSerializer.Deserialize<KeyValuePair<string, string>[]>(arg.Value, JsonOptions.DefaultJsonSerializerOptions);
+                var storageKeyArg = args.FirstOrDefault(a => a.Key == "storageKey");
+                var requestArg = args.FirstOrDefault(a => a.Key == "request");
+                var request = string.IsNullOrWhiteSpace(requestArg.Value)
+                    ? new AccountKeyChangeRequest()
+                    : JsonSerializer.Deserialize<AccountKeyChangeRequest>(requestArg.Value, JsonOptions.DefaultJsonSerializerOptions);
+
+                var changeResult = await ChangeAccountKey(storageKeyArg.Value, request?.NewKeyPEM, request?.NewKeyType);
+
+                // do not return the updated AccountDetails (which holds the account private key) over the hub channel
+                val = new ActionResult(changeResult.Message, changeResult.IsSuccess);
+            }
             else if (arg.CommandType == ManagementHubCommands.RemoveAcmeAccount)
             {
                 var args = JsonSerializer.Deserialize<KeyValuePair<string, string>[]>(arg.Value, JsonOptions.DefaultJsonSerializerOptions);

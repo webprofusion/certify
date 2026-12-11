@@ -17,6 +17,7 @@ namespace Certify.Models
         public string Email { get; set; } = string.Empty;
         public string AccountURI { get; set; } = string.Empty;
         public string AccountKey { get; set; } = string.Empty;
+        public string? AccountKeyType { get; set; }
         public string AccountFingerprint { get; set; } = string.Empty;
         public string? EabKeyId { get; set; }
         public string? EabKey { get; set; }
@@ -66,5 +67,14 @@ namespace Certify.Models
     public class AcmeAccountExportResult : ActionResult<AccountDetails>
     {
 
+    }
+
+    /// <summary>
+    /// Request parameters for rolling over an ACME account key to a custom PEM private key or a newly generated key of a chosen type.
+    /// </summary>
+    public class AccountKeyChangeRequest
+    {
+        public string? NewKeyPEM { get; set; }
+        public string? NewKeyType { get; set; }
     }
 }

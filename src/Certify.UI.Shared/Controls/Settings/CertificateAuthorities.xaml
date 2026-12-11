@@ -148,6 +148,23 @@
                                     Margin="32,0,0,0"
                                     Style="{StaticResource Info}"
                                     Text="{Binding AccountFingerprint}" />
+                                <TextBlock
+                                    MinWidth="200"
+                                    Margin="32,0,0,0"
+                                    Text="{Binding AccountKeyType, StringFormat='Key Type: {0}'}">
+                                    <TextBlock.Style>
+                                        <Style BasedOn="{StaticResource Info}" TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding AccountKeyType}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding AccountKeyType}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
 
                             </StackPanel>
                         </StackPanel>
