@@ -19,6 +19,15 @@
   "AuthSettings": {
     "enablePasswordLogin": true
   },
+  // HTTP Strict Transport Security (HSTS) header, sent on https requests only and never for localhost.
+  // HSTS applies to every port on the host name, so only enable it once the UI is used over https alone.
+  // Behind a reverse proxy which terminates TLS, set the header on the proxy instead.
+  "Hsts": {
+    "enabled": false,
+    "maxAgeDays": 365,
+    "includeSubDomains": false,
+    "preload": false
+  },
   "Kestrel": {
     "Endpoints": {
       "SvcHttpEndpoint": {

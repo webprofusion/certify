@@ -159,6 +159,7 @@ builder.Services
     })
     .AddMemoryCache()
     .AddHubRateLimiting(builder.Configuration)
+    .AddHubHsts(builder.Configuration)
     .AddTokenAuthentication(builder.Configuration)
     .AddHubAuthorization()
     .AddControllers()
@@ -289,6 +290,8 @@ else
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+
+app.UseHubHsts(app.Configuration);
 
 app.MapDefaultEndpoints();
 
