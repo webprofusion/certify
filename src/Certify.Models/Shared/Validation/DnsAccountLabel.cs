@@ -28,10 +28,15 @@ namespace Certify.Models.Shared.Validation
             }
 
             byte[] hash;
+            var accountUrlBytes = Encoding.UTF8.GetBytes(accountUrl);
+#if NET5_0_OR_GREATER
+            hash = SHA256.HashData(accountUrlBytes);
+#else
             using (var sha256 = SHA256.Create())
             {
-                hash = sha256.ComputeHash(Encoding.UTF8.GetBytes(accountUrl));
+                hash = sha256.ComputeHash(accountUrlBytes);
             }
+#endif
 
             var label = new StringBuilder("_", 17);
             var buffer = 0;

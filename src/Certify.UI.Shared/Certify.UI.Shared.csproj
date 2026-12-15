@@ -6,6 +6,7 @@
         <UseWindowsForms>true</UseWindowsForms>
         <!--assembly version specified here to allow WPF to load windows via startupUI without version dependency-->
         <AssemblyVersion>6.0.0.*</AssemblyVersion>
+        <FileVersion>$(Version)</FileVersion>
         <NoWarn>NU1701</NoWarn>
         <LangVersion>latest</LangVersion>
     </PropertyGroup>
@@ -34,7 +35,7 @@
         <PackageReference Include="MahApps.Metro" Version="3.0.0-rc0529" />
         <PackageReference Include="Markdig" Version="1.6.0" />
         <PackageReference Include="Markdig.Wpf" Version="0.5.0.1" />
-        <PackageReference Include="PropertyChanged.Fody" Version="4.1.0" />
+        <PackageReference Include="PropertyChanged.Fody" Version="4.1.0" PrivateAssets="All" />
         <PackageReference Include="ToastNotifications.Messages" Version="2.5.1">
             <NoWarn>NU1701</NoWarn>
         </PackageReference>

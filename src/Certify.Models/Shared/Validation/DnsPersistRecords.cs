@@ -66,7 +66,7 @@ namespace Certify.Models.Shared.Validation
         /// </summary>
         public List<string> GetKnownIssuerDomainNames()
         {
-            var names = IssuerDomainNames?.Any() == true ? IssuerDomainNames : CaaIdentities;
+            var names = IssuerDomainNames?.Count > 0 ? IssuerDomainNames : CaaIdentities;
             return DnsPersistRecordBuilder.NormalizeDomainNames(names);
         }
     }
@@ -236,7 +236,11 @@ namespace Certify.Models.Shared.Validation
 
         public static string GetRecordName(string identifier) => $"{RecordLabel}.{GetValidationDomain(identifier)}";
 
-        public static bool IsWildcard(string identifier) => (identifier ?? string.Empty).Trim().StartsWith("*", StringComparison.Ordinal);
+        public static bool IsWildcard(string identifier)
+        {
+            var trimmed = (identifier ?? string.Empty).Trim();
+            return trimmed.Length > 0 && trimmed[0] == '*';
+        }
 
         /// <summary>
         /// Group identifiers by the record that validates them. A record needs policy=wildcard if any of its identifiers is a wildcard.
@@ -302,10 +306,17 @@ namespace Certify.Models.Shared.Validation
             input.AddRange(Encoding.ASCII.GetBytes(accountThumbprint));
             input.AddRange(Encoding.ASCII.GetBytes(accountUrl));
 
+            var inputBytes = input.ToArray();
+#if NET5_0_OR_GREATER
+            var digest = SHA256.HashData(inputBytes);
+#else
+            byte[] digest;
             using (var sha256 = SHA256.Create())
             {
-                return $"{accountHashPrefix}{HashAlgorithm}/{ToBase64Url(sha256.ComputeHash(input.ToArray()))}";
+                digest = sha256.ComputeHash(inputBytes);
             }
+#endif
+            return $"{accountHashPrefix}{HashAlgorithm}/{ToBase64Url(digest)}";
         }
 
         /// <summary>
@@ -421,7 +432,7 @@ namespace Certify.Models.Shared.Validation
             if (d.Count > 0 && d.Count <= MaxIssuerDomainNames)
             {
                 var missing = d.Where(n => !c.Contains(n)).ToList();
-                if (missing.Any())
+                if (missing.Count > 0)
                 {
                     return $"The CA's dns-persist-01 challenge does not include the issuer domain names its directory lists ({string.Join(", ", missing)}), so it cannot be used.";
                 }
@@ -431,7 +442,7 @@ namespace Certify.Models.Shared.Validation
             if (i.Count > 0)
             {
                 var undisclosed = c.Where(n => !i.Contains(n)).ToList();
-                if (undisclosed.Any())
+                if (undisclosed.Count > 0)
                 {
                     return $"The CA's dns-persist-01 challenge includes issuer domain names missing from its CAA identities ({string.Join(", ", undisclosed)}), so it cannot be used.";
                 }
@@ -448,7 +459,7 @@ namespace Certify.Models.Shared.Validation
         {
             var c = NormalizeDomainNames(challengeNames);
             var d = NormalizeDomainNames(directoryNames);
-            var acceptable = c.Any() ? c : d;
+            var acceptable = c.Count > 0 ? c : d;
 
             var existing = NormalizeDomainNames(issuersInDns).FirstOrDefault(acceptable.Contains);
             if (existing != null)
@@ -519,6 +530,8 @@ namespace Certify.Models.Shared.Validation
             return "This CA uses the plain account URL in records (draft-00/01). Create one TXT record for each name below. If the CA later moves to hashed account values (draft-02), these records will need replacing.";
         }
 
+        private static readonly string[] MatchRuleSeparators = ["\r\n", "\n", ";"];
+
         /// <summary>
         /// The identifiers guidance is shown for: those of the certificate, otherwise those of a domain match rule, otherwise an example domain
         /// </summary>
@@ -530,18 +543,18 @@ namespace Certify.Models.Shared.Validation
                 .Select(i => i.Value)
                 .ToList();
 
-            if (identifiers?.Any() == true)
+            if (identifiers?.Count > 0)
             {
                 return identifiers;
             }
 
             var matchRuleDomains = (domainMatchRule ?? string.Empty)
-                .Split(new[] { "\r\n", "\n", ";" }, StringSplitOptions.RemoveEmptyEntries)
+                .Split(MatchRuleSeparators, StringSplitOptions.RemoveEmptyEntries)
                 .Select(r => r.Trim())
                 .Where(r => r.Length > 0)
                 .ToList();
 
-            return matchRuleDomains.Any() ? matchRuleDomains : new List<string> { "example.com" };
+            return matchRuleDomains.Count > 0 ? matchRuleDomains : new List<string> { "example.com" };
         }
 
         /// <summary>
@@ -680,7 +693,7 @@ namespace Certify.Models.Shared.Validation
             var check = new DnsPersistRecordCheck { RecordName = $"{DnsPersistRecordBuilder.RecordLabel}.{domain}" };
 
             var values = (txtValues ?? Enumerable.Empty<string>()).Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
-            if (!values.Any())
+            if (values.Count == 0)
             {
                 check.Problems.Add($"No TXT record was found at {check.RecordName}.");
                 return check;
@@ -688,14 +701,14 @@ namespace Certify.Models.Shared.Validation
 
             var challengeNames = DnsPersistRecordBuilder.NormalizeDomainNames(challenge.IssuerDomainNames);
             var directoryNames = DnsPersistRecordBuilder.NormalizeDomainNames(challenge.DirectoryIssuerDomainNames);
-            var acceptableIssuers = challengeNames.Any() ? challengeNames : directoryNames;
+            var acceptableIssuers = challengeNames.Count > 0 ? challengeNames : directoryNames;
 
             var expected = GetAcceptableAccountUris(challenge, domain);
             var otherIssuers = new List<string>();
 
             foreach (var record in values.Select(DnsPersistIssueValue.Parse))
             {
-                if (acceptableIssuers.Any() && !acceptableIssuers.Contains(record.IssuerDomainName))
+                if (acceptableIssuers.Count > 0 && !acceptableIssuers.Contains(record.IssuerDomainName))
                 {
                     // a record for another CA, which this CA ignores
                     otherIssuers.Add(record.IssuerDomainName.Length > 0 ? record.IssuerDomainName : $"\"{record.Raw}\"");
@@ -740,7 +753,7 @@ namespace Certify.Models.Shared.Validation
                     }
                 }
 
-                if (!acceptableIssuers.Any())
+                if (acceptableIssuers.Count == 0)
                 {
                     check.Warnings.Add($"The CA does not publish its issuer domain names, so the CA must confirm that {record.IssuerDomainName} is one of them.");
                 }
@@ -752,7 +765,7 @@ namespace Certify.Models.Shared.Validation
                 return check;
             }
 
-            if (otherIssuers.Any() && !check.IssuersInDns.Any())
+            if (otherIssuers.Count > 0 && check.IssuersInDns.Count == 0)
             {
                 check.Problems.Add($"The TXT records at {check.RecordName} are for other issuers ({string.Join(", ", otherIssuers.Distinct())}). This CA accepts {string.Join(", ", acceptableIssuers)}.");
             }
@@ -791,7 +804,7 @@ namespace Certify.Models.Shared.Validation
 
             if (challenge.Variant == DnsPersistVariant.HashedAccountUri)
             {
-                if (!expected.Any())
+                if (expected.Count == 0)
                 {
                     return "cannot be checked, because the account's key thumbprint is not known.";
                 }

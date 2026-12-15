@@ -60,6 +60,11 @@ namespace Certify.Server.Hub.Api.Controllers
                 return outOfScope;
             }
 
+            if (item == null || string.IsNullOrWhiteSpace(item.InstanceId))
+            {
+                return BadRequest("A managed certificate with a valid instance ID is required.");
+            }
+
             var previewSteps = await _mgmtAPI.GetPreviewActions(item.InstanceId, item, CurrentAuthContext);
             return new OkObjectResult(previewSteps);
         }
@@ -81,6 +86,11 @@ namespace Certify.Server.Hub.Api.Controllers
             if (outOfScope != null)
             {
                 return outOfScope;
+            }
+
+            if (item == null || string.IsNullOrWhiteSpace(item.InstanceId))
+            {
+                return BadRequest("A managed certificate with a valid instance ID is required.");
             }
 
             var previewSteps = await _mgmtAPI.GetPreviewActions(item.InstanceId, item, CurrentAuthContext);

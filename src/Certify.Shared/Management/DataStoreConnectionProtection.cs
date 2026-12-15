@@ -58,7 +58,12 @@ namespace Certify.Management
 
             try
             {
-                return ProtectedPrefix + CredentialsUtil.Protect(connectionConfig, ProtectionEntropy, DataProtectionScope.LocalMachine);
+#if NET5_0_OR_GREATER
+                var scope = OperatingSystem.IsWindows() ? DataProtectionScope.LocalMachine : (DataProtectionScope?)null;
+#else
+                var scope = DataProtectionScope.LocalMachine;
+#endif
+                return ProtectedPrefix + CredentialsUtil.Protect(connectionConfig, ProtectionEntropy, scope);
             }
             catch (Exception exp)
             {
@@ -82,7 +87,12 @@ namespace Certify.Management
 
             try
             {
-                return CredentialsUtil.Unprotect(storedValue.Substring(ProtectedPrefix.Length), ProtectionEntropy, DataProtectionScope.LocalMachine);
+#if NET5_0_OR_GREATER
+                var scope = OperatingSystem.IsWindows() ? DataProtectionScope.LocalMachine : (DataProtectionScope?)null;
+#else
+                var scope = DataProtectionScope.LocalMachine;
+#endif
+                return CredentialsUtil.Unprotect(storedValue.Substring(ProtectedPrefix.Length), ProtectionEntropy, scope);
             }
             catch (Exception exp)
             {

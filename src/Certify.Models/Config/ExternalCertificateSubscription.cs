@@ -91,9 +91,9 @@ namespace Certify.Models
         [JsonIgnore]
         [System.Text.Json.Serialization.JsonIgnore]
         public string RemoteNameOrReferenceDisplay => !string.IsNullOrWhiteSpace(SourceItemName)
-            ? SourceItemName
+            ? SourceItemName!
             : !string.IsNullOrWhiteSpace(ExternalReference)
-                ? ExternalReference
+                ? ExternalReference!
                 : "-";
 
         [JsonIgnore]

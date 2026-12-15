@@ -1,4 +1,5 @@
-﻿using System;
+﻿#nullable enable
+using System;
 using System.IO;
 using Newtonsoft.Json;
 
@@ -39,13 +40,13 @@ namespace Certify.SharedUtils
             var identity = LoadIdentity();
             if (!string.IsNullOrWhiteSpace(identity?.HubAssignedInstanceId))
             {
-                return identity.HubAssignedInstanceId;
+                return identity!.HubAssignedInstanceId;
             }
 
             if (!string.IsNullOrWhiteSpace(fallbackHubAssignedInstanceId))
             {
-                TrySetHubAssignedInstanceId(fallbackHubAssignedInstanceId, overwriteExisting: false);
-                return fallbackHubAssignedInstanceId;
+                TrySetHubAssignedInstanceId(fallbackHubAssignedInstanceId!, overwriteExisting: false);
+                return fallbackHubAssignedInstanceId!;
             }
 
             return string.Empty;
@@ -61,7 +62,7 @@ namespace Certify.SharedUtils
             var identity = LoadIdentity();
 
             if (!string.IsNullOrWhiteSpace(identity?.HubAssignedInstanceId)
-                && !string.Equals(identity.HubAssignedInstanceId, hubAssignedInstanceId, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(identity!.HubAssignedInstanceId, hubAssignedInstanceId, StringComparison.OrdinalIgnoreCase)
                 && !overwriteExisting)
             {
                 return false;

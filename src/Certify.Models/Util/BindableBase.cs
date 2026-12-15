@@ -90,14 +90,14 @@ namespace Certify.Models
             // attach to INotifyPropertyChanged children
             if (child is INotifyPropertyChanged prop)
             {
-                prop.PropertyChanged -= OnChildChanged;
-                prop.PropertyChanged += OnChildChanged;
+                prop.PropertyChanged -= HandleChildChanged;
+                prop.PropertyChanged += HandleChildChanged;
             }
             // attach to INotifyCollectionChanged children
             if (child is INotifyCollectionChanged coll)
             {
-                coll.CollectionChanged -= OnChildChanged;
-                coll.CollectionChanged += OnChildChanged;
+                coll.CollectionChanged -= HandleChildChanged;
+                coll.CollectionChanged += HandleChildChanged;
             }
         }
 
@@ -106,12 +106,12 @@ namespace Certify.Models
             // detach from INotifyPropertyChanged children
             if (child is INotifyPropertyChanged prop)
             {
-                prop.PropertyChanged -= OnChildChanged;
+                prop.PropertyChanged -= HandleChildChanged;
             }
             // detach from INotifyCollectionChanged children
             if (child is INotifyCollectionChanged coll)
             {
-                coll.CollectionChanged -= OnChildChanged;
+                coll.CollectionChanged -= HandleChildChanged;
             }
         }
 
@@ -120,7 +120,7 @@ namespace Certify.Models
         /// object as changed; the woven IsChanged notification is in turn heard by this object's own parent,
         /// so the dirty signal bubbles up to the root one hop at a time.
         /// </summary>
-        private void OnChildChanged(object? src, EventArgs args)
+        private void HandleChildChanged(object? src, EventArgs args)
         {
             if (_isChangeDetectionPaused)
             {

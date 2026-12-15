@@ -31,8 +31,6 @@ namespace Certify.Core.Management.Challenges
 
         List<ProviderParameter> IDnsProvider.ProviderParameters => Definition.ProviderParameters;
 
-        private ILog _log;
-
         public static ChallengeProviderDefinition Definition => new ChallengeProviderDefinition
         {
             Id = "DNS01.ManagedChallengeHub",

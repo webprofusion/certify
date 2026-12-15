@@ -48,7 +48,7 @@ namespace Certify.Shared
         /// allowing for the environment override. Any value other than "namedpipe" selects http, so
         /// an unrecognised setting fails safe to the default.
         /// </summary>
-        public static bool IsNamedPipeTransport(ServiceConfig config)
+        public static bool IsNamedPipeTransport(ServiceConfig? config)
         {
             var setting = Environment.GetEnvironmentVariable(TransportEnvVariable);
 

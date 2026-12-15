@@ -341,6 +341,7 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="instanceId">The target instance identifier.</param>
         /// <param name="cmd">The command request to send.</param>
         /// <param name="timeout">How long to wait for a remote instance to respond, the default wait if not given.</param>
+        /// <param name="cancellationToken">Token used to cancel waiting for the command result.</param>
         /// <returns>An <see cref="InstanceCommandResult"/> that contains the result of the command if available.</returns>
         private async Task<InstanceCommandResult?> GetCommandResult(string instanceId, InstanceCommandRequest cmd, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
         {
@@ -549,7 +550,7 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="managedCertId">The managed certificate identifier.</param>
         /// <param name="authContext">The authentication context.</param>
         /// <returns>A <see cref="ManagedCertificate"/> if found; otherwise, null.</returns>
-        public async Task<ManagedCertificate?> GetManagedCertificate(string instanceId, string managedCertId, AuthContext authContext)
+        public async Task<ManagedCertificate?> GetManagedCertificate(string instanceId, string managedCertId, AuthContext? authContext)
         {
             return (await FetchManagedCertificate(instanceId, managedCertId)).Value;
         }
@@ -605,7 +606,10 @@ namespace Certify.Server.Hub.Api.Services
              };
 
             var result = await PerformInstanceCommandTaskWithResult<StatusSummary?>(instanceId, args, ManagementHubCommands.GetStatusSummary);
-            _mgmtStateProvider.UpdateInstanceStatusSummary(instanceId, result);
+            if (result != null)
+            {
+                _mgmtStateProvider.UpdateInstanceStatusSummary(instanceId, result);
+            }
         }
 
         /// <summary>
@@ -677,7 +681,7 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="strictExport"></param>
         /// <param name="authContext">The authentication context.</param>
         /// <returns>An <see cref="ActionResult{T}"/> that wraps the exported certificate as a byte array, or why it was not exported.</returns>
-        public async Task<ActionResult<byte[]?>> ExportCertificate(string instanceId, string managedCertId, string format, bool? strictExport, AuthContext authContext)
+        public async Task<ActionResult<byte[]?>> ExportCertificate(string instanceId, string managedCertId, string format, bool? strictExport, AuthContext? authContext)
         {
             var result = await FetchCertificateExport(instanceId, managedCertId, format, strictExport);
 
@@ -701,7 +705,7 @@ namespace Certify.Server.Hub.Api.Services
                         new("instanceId", instanceId) ,
                         new("managedCertId", managedCertId),
                         new("format", format),
-                        new("strictExport", strictExport.ToString())
+                        new("strictExport", strictExport?.ToString() ?? string.Empty)
                     };
 
             return await QueryInstance<ActionResult<byte[]?>>(instanceId, args, ManagementHubCommands.ExportCertificate);
@@ -714,7 +718,7 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="managedCert">The managed certificate to add or update.</param>
         /// <param name="authContext">The authentication context.</param>
         /// <returns>The updated <see cref="ManagedCertificate"/>, or why it was not saved.</returns>
-        public async Task<ActionResult<ManagedCertificate>> UpdateManagedCertificate(string instanceId, ManagedCertificate managedCert, AuthContext authContext)
+        public async Task<ActionResult<ManagedCertificate>> UpdateManagedCertificate(string instanceId, ManagedCertificate managedCert, AuthContext? authContext)
         {
             // update managed cert via management hub
 
@@ -853,7 +857,7 @@ namespace Certify.Server.Hub.Api.Services
         /// </summary>
         /// <param name="instanceId">The target instance identifier.</param>
         /// <param name="currentAuthContext">The current authentication context.</param>
-        /// <returns>A collection of <see cref="Models.CertificateAuthority"/> objects, or null if none found.</returns>
+        /// <returns>A collection of <see cref="CertificateAuthority"/> objects, or null if none found.</returns>
         public async Task<ICollection<CertificateAuthority>?> GetCertificateAuthorities(string instanceId, AuthContext? currentAuthContext)
         {
             var args = new KeyValuePair<string, string>[] {
@@ -919,7 +923,7 @@ namespace Certify.Server.Hub.Api.Services
         /// </summary>
         /// <param name="instanceId">The target instance identifier.</param>
         /// <param name="currentAuthContext">The current authentication context.</param>
-        /// <returns>A collection of <see cref="Models.AccountDetails"/> objects, or null if none found.</returns>
+        /// <returns>A collection of <see cref="AccountDetails"/> objects, or null if none found.</returns>
         public async Task<ICollection<AccountDetails>?> GetAcmeAccounts(string instanceId, AuthContext? currentAuthContext)
         {
             var args = new KeyValuePair<string, string>[] {
@@ -1166,7 +1170,7 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="providerTypeId">The provider type identifier.</param>
         /// <param name="credentialId">The credential identifier.</param>
         /// <param name="currentAuthContext">The current authentication context.</param>
-        /// <returns>A collection of <see cref="Models.Providers.DnsZone"/> objects, or null if none found.</returns>
+        /// <returns>A collection of <see cref="DnsZone"/> objects, or null if none found.</returns>
         public async Task<DnsZoneQueryResult?> GetDnsZones(string instanceId, string providerTypeId, string credentialId, AuthContext? currentAuthContext)
         {
             var args = new KeyValuePair<string, string>[] {
@@ -1183,7 +1187,7 @@ namespace Certify.Server.Hub.Api.Services
         /// </summary>
         /// <param name="instanceId">The target instance identifier.</param>
         /// <param name="currentAuthContext">The current authentication context.</param>
-        /// <returns>A collection of <see cref="Models.Config.StoredCredential"/> objects, or null if none found.</returns>
+        /// <returns>A collection of <see cref="StoredCredential"/> objects, or null if none found.</returns>
         public async Task<ICollection<StoredCredential>?> GetStoredCredentials(string instanceId, AuthContext? currentAuthContext)
         {
             var args = new KeyValuePair<string, string>[] {
@@ -1385,6 +1389,7 @@ namespace Certify.Server.Hub.Api.Services
         /// <param name="instanceId">The target instance identifier.</param>
         /// <param name="managedCertId">The managed certificate identifier.</param>
         /// <param name="currentAuthContext">The current authentication context.</param>
+        /// <param name="cancellationToken">Token used to cancel waiting for the certificate request.</param>
         internal async Task PerformManagedCertificateRequestAndWait(string instanceId, string managedCertId, AuthContext? currentAuthContext, CancellationToken cancellationToken = default)
         {
             var cmd = await CreateManagedCertificateRequestCommand(instanceId, managedCertId, currentAuthContext);
@@ -1491,7 +1496,7 @@ namespace Certify.Server.Hub.Api.Services
         /// </summary>
         /// <param name="instanceId">The target instance identifier.</param>
         /// <param name="currentAuthContext">The current authentication context.</param>
-        /// <returns>A collection of <see cref="Models.AccountDetails"/> objects, or null if none found.</returns>
+        /// <returns>A collection of <see cref="ActionStep"/> objects, or null if none found.</returns>
         public async Task<ICollection<ActionStep>?> GetInstanceStatusItems(string instanceId, AuthContext? currentAuthContext)
         {
             var args = new KeyValuePair<string, string>[] {
@@ -1866,7 +1871,7 @@ namespace Certify.Server.Hub.Api.Services
         public async Task<ActionResult?> DeactivateManagedLicense(string instanceId, AuthContext? currentAuthContext)
         {
 
-            var result = await PerformInstanceCommandTaskWithResult<ActionResult?>(instanceId, null, ManagementHubCommands.DeactivateLicense);
+            var result = await PerformInstanceCommandTaskWithResult<ActionResult?>(instanceId, [], ManagementHubCommands.DeactivateLicense);
 
             return result;
         }

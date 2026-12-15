@@ -119,10 +119,14 @@ namespace Certify.Models
             {
                 foreach (var rule in ParseRules(ruleSelector(item)))
                 {
+#if NETSTANDARD2_0
                     if (!itemsPerRule.ContainsKey(rule))
                     {
                         itemsPerRule.Add(rule, item);
                     }
+#else
+                    itemsPerRule.TryAdd(rule, item);
+#endif
                 }
             }
 
@@ -149,7 +153,7 @@ namespace Certify.Models
                 .OrderByDescending(k => GetWildcardRuleDomain(k).Length)
                 .ThenBy(k => IsAnyDepthRule(k) ? 1 : 0))
             {
-                if (IsWildcardRuleMatch(wildcard, identifierKey))
+                if (IsWildcardRuleMatch(wildcard, identifierKey!))
                 {
                     return itemsPerRule[wildcard];
                 }

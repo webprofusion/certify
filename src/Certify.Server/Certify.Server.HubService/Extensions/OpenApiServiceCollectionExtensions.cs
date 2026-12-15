@@ -182,7 +182,7 @@ internal static class OpenApiServiceCollectionExtensions
 
         var usedTagNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var operation in document.Paths.Values.SelectMany(p => p.Operations.Values))
+        foreach (var operation in document.Paths.Values.Where(p => p.Operations != null).SelectMany(p => p.Operations!.Values))
         {
             if (operation.Tags == null)
             {
@@ -198,7 +198,7 @@ internal static class OpenApiServiceCollectionExtensions
             }
         }
 
-        document.Tags = new HashSet<OpenApiTag>(document.Tags.Where(t => usedTagNames.Contains(t.Name)));
+        document.Tags = new HashSet<OpenApiTag>(document.Tags.Where(t => t.Name != null && usedTagNames.Contains(t.Name)));
     }
 
     private static void FilterOpenApiSchemas(OpenApiDocument document)
@@ -242,6 +242,11 @@ internal static class OpenApiServiceCollectionExtensions
 
     private static void CollectOpenApiPathItemSchemaReferences(IOpenApiPathItem pathItem, HashSet<string> referencedSchemaIds, Queue<string> pendingSchemaIds, HashSet<IOpenApiSchema> visitedSchemas)
     {
+        if (pathItem.Operations == null)
+        {
+            return;
+        }
+
         foreach (var operation in pathItem.Operations.Values)
         {
             CollectOpenApiOperationSchemaReferences(operation, referencedSchemaIds, pendingSchemaIds, visitedSchemas);
@@ -274,27 +279,30 @@ internal static class OpenApiServiceCollectionExtensions
             }
         }
 
-        foreach (var response in operation.Responses.Values)
+        if (operation.Responses != null)
         {
-            if (response.Content != null)
+            foreach (var response in operation.Responses.Values)
             {
-                foreach (var mediaType in response.Content.Values)
+                if (response.Content != null)
                 {
-                    CollectOpenApiSchemaGraphReferences(mediaType.Schema, referencedSchemaIds, pendingSchemaIds, visitedSchemas);
-                }
-            }
-
-            if (response.Headers != null)
-            {
-                foreach (var header in response.Headers.Values)
-                {
-                    CollectOpenApiSchemaGraphReferences(header.Schema, referencedSchemaIds, pendingSchemaIds, visitedSchemas);
-
-                    if (header.Content != null)
+                    foreach (var mediaType in response.Content.Values)
                     {
-                        foreach (var mediaType in header.Content.Values)
+                        CollectOpenApiSchemaGraphReferences(mediaType.Schema, referencedSchemaIds, pendingSchemaIds, visitedSchemas);
+                    }
+                }
+
+                if (response.Headers != null)
+                {
+                    foreach (var header in response.Headers.Values)
+                    {
+                        CollectOpenApiSchemaGraphReferences(header.Schema, referencedSchemaIds, pendingSchemaIds, visitedSchemas);
+
+                        if (header.Content != null)
                         {
-                            CollectOpenApiSchemaGraphReferences(mediaType.Schema, referencedSchemaIds, pendingSchemaIds, visitedSchemas);
+                            foreach (var mediaType in header.Content.Values)
+                            {
+                                CollectOpenApiSchemaGraphReferences(mediaType.Schema, referencedSchemaIds, pendingSchemaIds, visitedSchemas);
+                            }
                         }
                     }
                 }

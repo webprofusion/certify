@@ -72,7 +72,7 @@ namespace Certify.Models.Shared.Validation
                         managedCertificate.DomainOptions.Add(option);
                     }
 
-                    if (!managedCertificate.DomainOptions.Any())
+                    if (managedCertificate.DomainOptions.Count == 0)
                     {
                         return new ActionResult<ManagedCertificate>("The selected site has no domain bindings setup. Configure the domains first using by editing bindings in your web server configuration (IIS etc).", false);
                     }
@@ -421,7 +421,7 @@ namespace Certify.Models.Shared.Validation
 
                 // validate settings for authorization config non-optional parameters
 
-                if (item.RequestConfig.Challenges?.Any() != true)
+                if (item.RequestConfig.Challenges == null || item.RequestConfig.Challenges.Count == 0)
                 {
                     return new ValidationResult(
                                    false,
@@ -432,7 +432,7 @@ namespace Certify.Models.Shared.Validation
 
                 foreach (var c in item.RequestConfig.Challenges)
                 {
-                    if (c.Parameters != null && c.Parameters.Any())
+                    if (c.Parameters != null && c.Parameters.Count > 0)
                     {
                         //validate parameters
                         foreach (var p in c.Parameters)

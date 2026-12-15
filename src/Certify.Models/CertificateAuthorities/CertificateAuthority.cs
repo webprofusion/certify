@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace Certify.Models
 {
@@ -253,7 +254,11 @@ namespace Certify.Models
                 case MLDSA87:
                     return "ML-DSA-87";
                 default:
-                    return keyType.StartsWith(RSA256 + "_") ? "RSA " + keyType.Substring(RSA256.Length + 1) : keyType;
+#if NETSTANDARD2_0
+                    return keyType.StartsWith(RSA256 + "_", StringComparison.Ordinal) ? "RSA " + keyType.Substring(RSA256.Length + 1) : keyType;
+#else
+                    return keyType.StartsWith(RSA256 + "_", StringComparison.Ordinal) ? string.Concat("RSA ", keyType.AsSpan(RSA256.Length + 1)) : keyType;
+#endif
             }
         }
     }

@@ -14,6 +14,8 @@ namespace Certify.Server.Hub.Api.Controllers
     /// </remarks>
     /// <param name="logger"></param>
     /// <param name="client"></param>
+    /// <param name="mgmtAPI"></param>
+    /// <param name="config"></param>
     [ApiController]
     [Route("internal/v1/[controller]")]
     public partial class OidcProviderController(ILogger<OidcProviderController> logger, ICertifyInternalApiClient client, ManagementAPI mgmtAPI, IConfiguration config) : ApiControllerBase

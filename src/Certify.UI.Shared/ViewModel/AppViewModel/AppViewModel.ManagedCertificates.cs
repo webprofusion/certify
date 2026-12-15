@@ -727,9 +727,11 @@ namespace Certify.UI.ViewModel
             return result;
         }
 
+        private ICommand _renewAllCommand;
+
         /// <summary>
         /// UI command for Renew All button
         /// </summary>
-        public ICommand RenewAllCommand => new RelayCommand<RenewalSettings>(RenewAll);
+        public ICommand RenewAllCommand => _renewAllCommand ??= new RelayCommand<RenewalSettings>(RenewAll);
     }
 }

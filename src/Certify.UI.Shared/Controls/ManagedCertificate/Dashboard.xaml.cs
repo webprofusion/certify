@@ -35,13 +35,10 @@ namespace Certify.UI.Controls.ManagedCertificate
 
         private void AppViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            Dispatcher.Invoke(delegate
+            if (e.PropertyName == "ManagedCertificates")
             {
-                if (e.PropertyName == "ManagedCertificates")
-                {
-                    RefreshSummary();
-                }
-            });
+                _ = Dispatcher.InvokeAsync(RefreshSummary);
+            }
         }
 
         public async Task RefreshSummary()

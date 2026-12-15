@@ -50,7 +50,7 @@ namespace Certify.Server.Hub.Api.Controllers
                 };
             }
 
-            return result;
+            return result ?? new Certify.Models.Config.ActionResult<AccessTokenAuthorizationContext>("Access token authorization check returned no result.", false);
         }
 
         /// <summary>
@@ -182,8 +182,8 @@ namespace Certify.Server.Hub.Api.Controllers
             {
                 return new AccessToken
                 {
-                    ClientId = clientId,
-                    Secret = secret
+                    ClientId = clientId.ToString(),
+                    Secret = secret.ToString()
                 };
             }
         }

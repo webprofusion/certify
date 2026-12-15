@@ -115,8 +115,9 @@ namespace Certify.UI
             ManagedCertificates = new ObservableCollection<ManagedCertificate>(mockSites);
             ImportedManagedCertificates = new ObservableCollection<ManagedCertificate>();
         }
+        private static readonly Version _designIISVersion = new Version(10, 0);
         public override bool IsIISAvailable => true;
-        public override Version IISVersion => new Version(10, 0);
+        public override Version IISVersion => _designIISVersion;
         public override bool HasRegisteredContacts => true;
     }
 }

@@ -137,7 +137,7 @@ namespace Certify.UI.Controls.ManagedCertificate
             // a parameter value was edited, update which parameters apply. Deferred as this can regenerate the control raising the event.
             if ((e.TargetObject as FrameworkElement)?.DataContext is ProviderParameter parameter)
             {
-                Dispatcher.BeginInvoke(() => EditModel.OnParameterValueChanged(parameter));
+                Dispatcher.BeginInvoke(() => EditModel.NotifyParameterValueChanged(parameter));
             }
         }
 

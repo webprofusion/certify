@@ -457,10 +457,14 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
             // the current version of the source certificate is included where the hub knows it, so a subscriber which
             // already holds that version can tell without fetching it. Without a version the subscriber checks the
             // source, which is the right fallback when the hub has no record of the source certificate
+            var sourceCert = string.IsNullOrWhiteSpace(request.SourceInstanceId)
+                ? null
+                : GetCachedManagedCertificate(request.SourceInstanceId, request.SourceManagedCertificateId);
+
             var payload = new SubscriptionUpdate
             {
                 ManagedCertificateId = request.TargetManagedCertificateId,
-                SourceVersion = GetSubscriptionSourceVersion(GetCachedManagedCertificate(request.SourceInstanceId, request.SourceManagedCertificateId))
+                SourceVersion = GetSubscriptionSourceVersion(sourceCert)
             };
 
             var command = new InstanceCommandRequest(ManagementHubCommands.PushSubscriptionUpdate)

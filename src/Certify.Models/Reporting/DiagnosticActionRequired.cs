@@ -12,17 +12,17 @@ namespace Certify.Models.Reporting
         /// The system status key this diagnostic relates to, so a client can correlate it with the
         /// corresponding system status item.
         /// </summary>
-        public string Key { get; set; }
+        public string Key { get; set; } = string.Empty;
 
         /// <summary>
         /// Short summary of the condition.
         /// </summary>
-        public string Title { get; set; }
+        public string Title { get; set; } = string.Empty;
 
         /// <summary>
         /// What went wrong and what the operator needs to do about it.
         /// </summary>
-        public string Description { get; set; }
+        public string Description { get; set; } = string.Empty;
 
         /// <summary>
         /// True when the service is stopping as a result of this condition, so a client can tell the difference

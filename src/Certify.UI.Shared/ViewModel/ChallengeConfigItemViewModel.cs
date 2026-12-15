@@ -109,30 +109,26 @@ namespace Certify.UI.ViewModel
             }
         }
 
+        private static readonly string[] AuthorityTokenChallengeTypes =
+        [
+            SupportedChallengeTypes.CHALLENGE_TYPE_TKAUTH
+        ];
+
+        private static readonly string[] StandardChallengeTypes =
+        [
+            SupportedChallengeTypes.CHALLENGE_TYPE_HTTP,
+            SupportedChallengeTypes.CHALLENGE_TYPE_DNS,
+            SupportedChallengeTypes.CHALLENGE_TYPE_DNS_ACCOUNT,
+            SupportedChallengeTypes.CHALLENGE_TYPE_DNS_PERSIST
+        ];
+
         /// <summary>
         /// ACME - supported challenge types 
         /// </summary>
-        public IEnumerable<string> ChallengeTypes
-        {
-            get
-            {
-                if (ParentManagedCertificate.RequestConfig.AuthorityTokens?.Any() == true)
-                {
-                    return new string[] {
-                        SupportedChallengeTypes.CHALLENGE_TYPE_TKAUTH
-                    };
-                }
-                else
-                {
-                    return new string[] {
-                        SupportedChallengeTypes.CHALLENGE_TYPE_HTTP,
-                        SupportedChallengeTypes.CHALLENGE_TYPE_DNS,
-                        SupportedChallengeTypes.CHALLENGE_TYPE_DNS_ACCOUNT,
-                        SupportedChallengeTypes.CHALLENGE_TYPE_DNS_PERSIST
-                    };
-                }
-            }
-        }
+        public IEnumerable<string> ChallengeTypes =>
+            ParentManagedCertificate.RequestConfig.AuthorityTokens?.Any() == true
+                ? AuthorityTokenChallengeTypes
+                : StandardChallengeTypes;
 
         public bool IsDnsPersistSelected => SelectedItem?.ChallengeType == SupportedChallengeTypes.CHALLENGE_TYPE_DNS_PERSIST;
 

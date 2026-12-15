@@ -754,13 +754,13 @@ namespace Certify.Server.Hub.Api.Controllers
             }
 
             var updated = await _mgmtAPI.UpdateManagedCertificate(request.InstanceId, managedCertificate, CurrentAuthContext);
-            if (!updated.IsSuccess)
+            if (!updated.IsSuccess || updated.Result == null)
             {
                 return Problem(detail: updated.Message, statusCode: StatusCodes.Status400BadRequest);
             }
 
             // starting the order needs the same permission as beginning one separately, the item is saved either way
-            if (request.PerformRequest && await IsAuthorized(_client, new AccessCheck(default!, ResourceTypes.ManagedItem, StandardResourceActions.ManagedItemRequest)))
+            if (request.PerformRequest && !string.IsNullOrEmpty(updated.Result.Id) && await IsAuthorized(_client, new AccessCheck(default!, ResourceTypes.ManagedItem, StandardResourceActions.ManagedItemRequest)))
             {
                 await _mgmtAPI.PerformManagedCertificateRequest(request.InstanceId, updated.Result.Id, CurrentAuthContext);
             }

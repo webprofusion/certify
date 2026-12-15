@@ -30,7 +30,9 @@ namespace Certify.Client
 
         private Microsoft.AspNetCore.SignalR.Client.HubConnection connection;
 
+#if !NET9_0_OR_GREATER
         private Microsoft.AspNet.SignalR.Client.HubConnection _legacyConnection;
+#endif
 
         private const string StatusHubPath = "/api/status";
 
@@ -157,10 +159,23 @@ namespace Certify.Client
                     OnMessageFromService?.Invoke(a, b);
                 });
 
+                connection.Reconnecting += (error) =>
+                {
+                    OnConnectionReconnecting?.Invoke();
+                    return Task.CompletedTask;
+                };
+
+                connection.Reconnected += (connectionId) =>
+                {
+                    OnConnectionReconnected?.Invoke();
+                    return Task.CompletedTask;
+                };
+
                 await connection.StartAsync();
 
                 connection.Closed += async (error) =>
                 {
+                    OnConnectionClosed?.Invoke();
                     await Task.Delay(new Random().Next(0, 5) * 1000);
                     await connection.StartAsync();
                 };
@@ -174,10 +189,12 @@ namespace Certify.Client
             {
                 isConnected = connection.State == HubConnectionState.Connected || connection.State == HubConnectionState.Reconnecting;
             }
+#if !NET9_0_OR_GREATER
             else if (_legacyConnection != null)
             {
                 isConnected = _legacyConnection.State == ConnectionState.Connected || _legacyConnection.State == ConnectionState.Reconnecting;
             }
+#endif
 
             if (!isConnected)
             {

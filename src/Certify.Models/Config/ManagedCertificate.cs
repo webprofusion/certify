@@ -640,7 +640,7 @@ namespace Certify.Models
         public void ApplySourceIdentifiers(IEnumerable<CertIdentifierItem> identifiers)
         {
             var list = identifiers?.ToList() ?? new List<CertIdentifierItem>();
-            if (!list.Any())
+            if (list.Count == 0)
             {
                 return;
             }
@@ -978,7 +978,7 @@ namespace Certify.Models
 
         public static bool HasFailedDeploymentTasks(ManagedCertificate s)
         {
-            return GetFailedDeploymentTasks(s).Any();
+            return GetFailedDeploymentTasks(s).Count > 0;
         }
 
         /// <summary>
@@ -1344,6 +1344,8 @@ namespace Certify.Models
             };
         }
 
+        private static readonly char[] ManagementHubReferenceSeparators = ['/'];
+
         public static bool TryParseManagementHubReference(string? reference, out string instanceId, out string managedCertificateId)
         {
             instanceId = string.Empty;
@@ -1354,8 +1356,8 @@ namespace Certify.Models
                 return false;
             }
 
-            var normalized = reference.Trim().Replace(':', '/');
-            var parts = normalized.Split(new[] { "/" }, StringSplitOptions.RemoveEmptyEntries);
+            var normalized = reference!.Trim().Replace(':', '/');
+            var parts = normalized.Split(ManagementHubReferenceSeparators, StringSplitOptions.RemoveEmptyEntries);
 
             if (parts.Length < 2)
             {

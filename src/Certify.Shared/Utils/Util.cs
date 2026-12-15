@@ -693,7 +693,7 @@ namespace Certify.Management
             }
 
             activity.SetStatus(ActivityStatusCode.Error, exp.Message);
-            activity.RecordException(exp);
+            activity.AddException(exp);
 
             if (properties != null)
             {

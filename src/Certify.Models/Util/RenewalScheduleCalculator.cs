@@ -47,7 +47,7 @@ namespace Certify.Models
         /// </summary>
         public static MaintenanceWindow? GetApplicableMaintenanceWindow(ManagedCertificate item, RenewalPrefs prefs)
         {
-            if (prefs?.MaintenanceWindows == null || !prefs.MaintenanceWindows.Any())
+            if (prefs?.MaintenanceWindows == null || prefs.MaintenanceWindows.Count == 0)
             {
                 return null;
             }
@@ -80,7 +80,7 @@ namespace Certify.Models
             var checkTime = currentTime ?? DateTimeOffset.Now;
 
             // If no maintenance windows are configured, renewal is always allowed
-            if (prefs.MaintenanceWindows == null || !prefs.MaintenanceWindows.Any())
+            if (prefs.MaintenanceWindows == null || prefs.MaintenanceWindows.Count == 0)
             {
                 return (true, "No maintenance windows configured - renewal allowed anytime");
             }
@@ -117,7 +117,7 @@ namespace Certify.Models
             {
                 var nextOccurrence = window.GetNextOccurrence(checkTime);
                 var nextTimeStr = nextOccurrence.HasValue
-                    ? nextOccurrence.Value.ToString("g")
+                    ? nextOccurrence.Value.ToString("g", System.Globalization.CultureInfo.CurrentCulture)
                     : "unknown";
 
                 return (false, $"Limited to Maintenance Window '{window.Name}' ({window.GetScheduleDescription()}). Next window: {nextTimeStr}");

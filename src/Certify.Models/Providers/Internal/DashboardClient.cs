@@ -11,14 +11,13 @@ namespace Certify.Providers.Internal
 {
     public class DashboardClient : IDashboardClient
     {
-        private readonly HttpClient _client;
+        private static readonly HttpClient _client = new HttpClient();
 
         public DashboardClient()
         {
-            _client = new HttpClient();
         }
 
-        private async Task<HttpResponseMessage> PostAsync(string endpoint, object data)
+        private static async Task<HttpResponseMessage> PostAsync(string endpoint, object data)
         {
             var _baseURI = Models.API.Config.APIBaseURI;
 
@@ -125,7 +124,7 @@ namespace Certify.Providers.Internal
             "The Certify The Web API did not accept the removal. The dashboard account email and password may be wrong, or the instance is not registered on that account.");
         }
 
-        private async Task<ActionResult> PostInstanceRequestAsync(string endpoint, object data, string badRequestMessage)
+        private static async Task<ActionResult> PostInstanceRequestAsync(string endpoint, object data, string badRequestMessage)
         {
             try
             {

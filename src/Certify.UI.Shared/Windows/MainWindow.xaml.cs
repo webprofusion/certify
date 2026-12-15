@@ -19,8 +19,6 @@ namespace Certify.UI.Windows
     /// </summary>
     public partial class MainWindow
     {
-        private TelemetryManager tc;
-
         protected static ViewModel.AppViewModel _appViewModel => ViewModel.AppViewModel.Current;
         protected static ViewModel.ManagedCertificateViewModel _itemViewModel => UI.ViewModel.ManagedCertificateViewModel.Current;
 

@@ -413,7 +413,7 @@ namespace Certify.Models.Hub
                 return null;
             }
 
-            switch (resourceType.ToLowerInvariant())
+            switch (resourceType!.ToLowerInvariant())
             {
                 case ResourceTypes.ManagedItem:
                 case ResourceTypes.Certificate:

@@ -101,7 +101,7 @@ namespace Certify.Models.Hub
         /// <summary>
         /// If true, require all tag scopes to match (AND). Default false (OR).
         /// </summary>
-        public bool RequireAllScopedTags { get; set; } = false;
+        public bool RequireAllScopedTags { get; set; }
     }
 
     public class AccessCheck
@@ -393,7 +393,7 @@ namespace Certify.Models.Hub
 
             var requested = identifier!.Trim().ToLowerInvariant();
 
-            if (requested.StartsWith("*", StringComparison.Ordinal))
+            if (requested.Length > 0 && requested[0] == '*')
             {
                 // only an explicit wildcard rule, or an any depth rule covering the wildcard's domain, grants a wildcard identifier
                 return rules
@@ -618,8 +618,8 @@ namespace Certify.Models.Hub
                 }
 
                 return (role.IncludedResources ?? [])
-                    .Where(r => r?.ResourceType == _resourceType && !string.IsNullOrWhiteSpace(r.Identifier))
-                    .Select(r => r.Identifier);
+                    .Where(r => r != null && r.ResourceType == _resourceType && !string.IsNullOrWhiteSpace(r.Identifier))
+                    .Select(r => r.Identifier!);
             }
         }
 

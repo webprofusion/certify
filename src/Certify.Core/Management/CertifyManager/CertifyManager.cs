@@ -332,7 +332,7 @@ namespace Certify.Management
                     description: $"Data store connected and operational."
                 );
             }
-            catch (Exception exp)
+            catch (Exception)
             {
                 AddSystemStatusItem(
                     SystemStatusCategories.SERVICE_CORE,

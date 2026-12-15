@@ -337,7 +337,7 @@ namespace Certify.Server.Hub.Api.Controllers
                 // Store them for validation when the callback arrives
                 _memoryCache.Set($"oidc_state_{state}", JsonSerializer.Serialize(new OidcState
                 {
-                    Provider = provider,
+                    Provider = provider ?? string.Empty,
                     Nonce = nonce,
                     CodeVerifier = codeVerifier,
                     ReturnUrl = returnUrl,
@@ -383,7 +383,7 @@ namespace Certify.Server.Hub.Api.Controllers
                     return BadRequest(new AuthResponse
                     {
                         IsSuccess = false,
-                        Detail = msg.error_description
+                        Detail = msg.error_description ?? msg.error
                     });
                 }
 

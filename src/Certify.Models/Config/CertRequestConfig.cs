@@ -379,7 +379,7 @@ namespace Certify.Models
                 }
             }
 
-            if (AuthorityTokens?.Any() == true)
+            if (AuthorityTokens?.Count > 0)
             {
                 foreach (var tnAuthToken in AuthorityTokens)
                 {

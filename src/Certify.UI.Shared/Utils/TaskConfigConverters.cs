@@ -47,7 +47,7 @@ namespace Certify.UI.Utils
     {
         public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
         {
-            return value as string switch
+            return (value as string) switch
             {
                 "windows" or "exchange" => FontAwesome.WPF.FontAwesomeIcon.Windows,
                 "secret-key" or "hashicorp-vault" => FontAwesome.WPF.FontAwesomeIcon.Key,

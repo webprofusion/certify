@@ -203,7 +203,9 @@ namespace Certify.Server.Hub.Api.Services
         /// <summary>
         /// Order items by title (the default), last renewed or expiry, with title as the tie break so pages stay stable
         /// </summary>
+        /// <param name="items">The items to sort.</param>
         /// <param name="sortBy">title, renewed or expiry</param>
+        /// <param name="sortDescending">True to sort descending.</param>
         public static IEnumerable<ManagedCertificateSummary> Sort(IEnumerable<ManagedCertificateSummary> items, string? sortBy, bool sortDescending)
         {
             Func<ManagedCertificateSummary, IComparable?> key = sortBy?.ToLowerInvariant() switch

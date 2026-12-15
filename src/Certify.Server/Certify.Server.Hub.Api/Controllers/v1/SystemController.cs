@@ -465,7 +465,7 @@ namespace Certify.Server.Hub.Api.Controllers
             // different namespace in the claim the rest of the system reads a principal id from.
             joiningInfo.JoiningToken = jwtService.GenerateSecurityToken(CurrentAuthContext!.UserId, additionalClaims: additionalClaims);
             joiningInfo.HubAssignedInstanceId = hubAssignedInstanceId!;
-            joiningInfo.RequestAuthSecret = requestAuthSecret;
+            joiningInfo.RequestAuthSecret = requestAuthSecret ?? string.Empty;
 
             return new OkObjectResult(joiningInfo);
 

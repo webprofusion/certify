@@ -1,3 +1,4 @@
+#nullable enable
 using Certify.Models;
 
 namespace Certify.Server.Core

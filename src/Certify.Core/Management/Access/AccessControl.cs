@@ -756,12 +756,11 @@ namespace Certify.Core.Management.Access
                 salt = Convert.FromBase64String(saltString);
             }
 #if NET8_0_OR_GREATER
-            var pbkdf2 = new Rfc2898DeriveBytes(password, salt, iterations, HashAlgorithmName.SHA512);
+            var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA512, 24);
 #else
-            var pbkdf2 = new Rfc2898DeriveBytes(password, salt, iterations);
-#endif
-
+            using var pbkdf2 = new Rfc2898DeriveBytes(password, salt, iterations);
             var hash = pbkdf2.GetBytes(24);
+#endif
 
             var hashed = $"v1.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
 

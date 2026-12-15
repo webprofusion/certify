@@ -70,7 +70,7 @@ namespace Certify.Core.Management
                 certStoreName = CertificateManager.DEFAULT_STORE_NAME;
             }
 
-            X509Certificate2 storedCert = null;
+            var hasStoredCert = false;
             byte[] certHash = null;
 
             // unless user has opted not to store cert, store it now
@@ -80,9 +80,10 @@ namespace Certify.Core.Management
                 {
                     try
                     {
-                        storedCert = await CertificateManager.StoreCertificate(requestConfig.PrimaryDomain, pfxPath, isRetry: false, enableRetryBehaviour: _enableCertDoubleImportBehaviour, pwd: pfxPwd, storeName: certStoreName, storeIntermediates: storeIntermediates, keyStorageProviderName: keyStorageProviderName, log: log);
+                        var storedCert = await CertificateManager.StoreCertificate(requestConfig.PrimaryDomain, pfxPath, isRetry: false, enableRetryBehaviour: _enableCertDoubleImportBehaviour, pwd: pfxPwd, storeName: certStoreName, storeIntermediates: storeIntermediates, keyStorageProviderName: keyStorageProviderName, log: log);
                         if (storedCert != null)
                         {
+                            hasStoredCert = true;
                             certHash = storedCert.GetCertHash();
 
                             // TODO: move setting friendly name to cert request manager
@@ -112,15 +113,15 @@ namespace Certify.Core.Management
                 }
                 else
                 {
-                    //fake cert for preview only
-                    storedCert = new X509Certificate2();
+                    //fake cert hash for preview only
+                    hasStoredCert = true;
                     certHash = new byte[] { 0x00, 0x01, 0x02 };
 
                     actions.Add(new ActionStep { HasError = false, Title = "Certificate Storage", Category = "CertificateStorage", Description = $"Certificate will be stored in the computer certificate store [{certStoreName}]" });
                 }
             }
 
-            if (storedCert != null)
+            if (hasStoredCert)
             {
                 // if a deployment target is available (IIS, nginx etc) we will attempt to deploy the cert to the target
                 if (deploymentTarget != null)

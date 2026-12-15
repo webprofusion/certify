@@ -126,8 +126,8 @@ namespace Certify.Server.Hub.Api.Controllers.acme
             var requestUrl = $"{Request.Scheme}://{Request.Host}{Request.Path}";
 
             // Decode the JWS payload
-            AccountRequest request;
-            JsonWebKey newAccountKey;
+            AccountRequest? request;
+            JsonWebKey? newAccountKey;
 
             try
             {
@@ -374,7 +374,7 @@ namespace Certify.Server.Hub.Api.Controllers.acme
                 account.ScopedAssignedRoles);
 
             var tempCert = (await _mgmtAPI.UpdateManagedCertificate(_hubInstanceId, managedCert, SystemAuthContext)).Result;
-            if (tempCert == null)
+            if (tempCert == null || string.IsNullOrEmpty(tempCert.Id))
             {
                 _logger.LogError("Failed to create temporary managed certificate for order {OrderId}", orderId);
                 await _config.RemoveAcmeOrder(orderId);

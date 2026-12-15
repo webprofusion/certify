@@ -452,7 +452,7 @@ namespace Certify.Shared.Core.Utils.PKI
             try
             {
                 var certAKI = AuthorityKeyIdentifier.GetInstance(cert.GetExtensionValue(X509Extensions.AuthorityKeyIdentifier).GetOctets());
-                var certAKIbytes = certAKI.GetKeyIdentifier();
+                var certAKIbytes = certAKI.KeyIdentifier?.GetOctets();
 
                 var certSerialBytes = cert.SerialNumber.ToByteArray();
                 var certId = $"{Certify.Management.Util.ToUrlSafeBase64String(certAKIbytes)}.{Certify.Management.Util.ToUrlSafeBase64String(certSerialBytes)}";

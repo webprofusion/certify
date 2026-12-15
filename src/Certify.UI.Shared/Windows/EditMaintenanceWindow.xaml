@@ -223,7 +223,7 @@
                     SelectionChanged="TimeZoneSelector_SelectionChanged" />
 
                 <CheckBox
-                    x:Name="IsEnabled"
+                    x:Name="WindowEnabledCheckBox"
                     Margin="0,8,0,16"
                     Content="Enabled"
                     IsChecked="{Binding EditWindow.IsEnabled}" />

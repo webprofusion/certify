@@ -87,7 +87,7 @@ namespace Certify.UI.Windows
                 TimeZoneSelector.SelectedIndex = 0; // System Default
             }
 
-            IsEnabled.IsChecked = EditViewModel.EditWindow.IsEnabled;
+            WindowEnabledCheckBox.IsChecked = EditViewModel.EditWindow.IsEnabled;
 
             UpdateSchedulePreview();
             UpdateOvernightWarning();

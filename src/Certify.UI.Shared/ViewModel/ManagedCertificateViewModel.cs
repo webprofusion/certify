@@ -804,20 +804,26 @@ namespace Certify.UI.ViewModel
         [DependsOn(nameof(SelectedItem), nameof(UseAuthorityTokenListView))]
         public bool ShowAuthorityTokenEditor => !IsExternalSourceItem && UseAuthorityTokenListView;
 
-        public IEnumerable<KeyValuePair<string, string>> ExternalSourceTypes => new[]
-        {
+        private static readonly KeyValuePair<string, string>[] _externalSourceTypes =
+        [
             new KeyValuePair<string, string>(ExternalCertificateSourceTypes.ManagementHub, "Management Hub")
             //new KeyValuePair<string, string>(ExternalCertificateSourceTypes.SecretsStore, "Secrets Store")
-        };
+        ];
 
-        public IEnumerable<string> ExternalRetrievalModes => new[]
-        {
+        private static readonly string[] _externalRetrievalModes =
+        [
             ExternalCertificateRetrievalModes.Pull,
             ExternalCertificateRetrievalModes.Push,
             ExternalCertificateRetrievalModes.Auto
-        };
+        ];
 
-        public IEnumerable<int> ExternalPollingIntervals => new[] { 5, 15, 30, 60, 120, 240, 720, 1440 };
+        private static readonly int[] _externalPollingIntervals = [5, 15, 30, 60, 120, 240, 720, 1440];
+
+        public IEnumerable<KeyValuePair<string, string>> ExternalSourceTypes => _externalSourceTypes;
+
+        public IEnumerable<string> ExternalRetrievalModes => _externalRetrievalModes;
+
+        public IEnumerable<int> ExternalPollingIntervals => _externalPollingIntervals;
 
         public Preferences Preferences => _appViewModel.Preferences;
 
@@ -1114,8 +1120,11 @@ namespace Certify.UI.ViewModel
         /// </summary>
         public string PfxUnlockPassword { get; set; }
 
-        public ICommand SANSelectAllCommand => new RelayCommand<object>(SANSelectAll);
-        public ICommand SANSelectNoneCommand => new RelayCommand<object>(SANSelectNone);
+        private ICommand _sanSelectAllCommand;
+        private ICommand _sanSelectNoneCommand;
+
+        public ICommand SANSelectAllCommand => _sanSelectAllCommand ??= new RelayCommand<object>(SANSelectAll);
+        public ICommand SANSelectNoneCommand => _sanSelectNoneCommand ??= new RelayCommand<object>(SANSelectNone);
 
         public void EnsureExternalSourceConfiguration()
         {

@@ -23,10 +23,10 @@ namespace Certify.Providers
     /// </summary>
     public class SerializedConfigurationItem
     {
-        public string Id { get; set; }
-        public string ItemType { get; set; }
-        public string Config { get; set; }
-        public string ItemValue { get; set; }
+        public string Id { get; set; } = string.Empty;
+        public string ItemType { get; set; } = string.Empty;
+        public string Config { get; set; } = string.Empty;
+        public string ItemValue { get; set; } = string.Empty;
     }
 
     /// <summary>
@@ -56,7 +56,7 @@ namespace Certify.Providers
                 var idProperty = typeof(T).GetProperty("Id");
                 if (idProperty != null && idProperty.PropertyType == typeof(string))
                 {
-                    Id = (string)idProperty.GetValue(item);
+                    Id = idProperty.GetValue(item) as string ?? Guid.NewGuid().ToString();
                 }
                 else
                 {

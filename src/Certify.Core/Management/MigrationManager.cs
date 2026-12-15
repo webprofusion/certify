@@ -265,36 +265,22 @@ namespace Certify.Core.Management
 #if NET9_0_OR_GREATER
             var saltBytes = Encoding.ASCII.GetBytes(salt);
 
-            if (_encryptionScheme == "default")
-            {
-                // Legacy mode for backward compatibility with existing packages
-#pragma warning disable SYSLIB0041 // Type or member is obsolete
-                var key = new Rfc2898DeriveBytes(secret, saltBytes);
-#pragma warning restore SYSLIB0041 // Type or member is obsolete
+            var aesAlg = Aes.Create();
+            aesAlg.Mode = CipherMode.CBC;
+            aesAlg.Padding = PaddingMode.PKCS7;
 
-                var aesAlg = Aes.Create();
-                aesAlg.Mode = CipherMode.CBC;
-                aesAlg.Padding = PaddingMode.PKCS7;
+            var keyLen = aesAlg.KeySize / 8;
+            var ivLen = aesAlg.BlockSize / 8;
 
-                aesAlg.Key = key.GetBytes(aesAlg.KeySize / 8);
-                aesAlg.IV = key.GetBytes(aesAlg.BlockSize / 8);
+            // Legacy "default" scheme uses PBKDF2-SHA1 with 1000 iterations for backward compatibility with existing packages
+            var derived = _encryptionScheme == "default"
+                ? Rfc2898DeriveBytes.Pbkdf2(secret, saltBytes, 1000, HashAlgorithmName.SHA1, keyLen + ivLen)
+                : Rfc2898DeriveBytes.Pbkdf2(secret, saltBytes, 600000, HashAlgorithmName.SHA256, keyLen + ivLen);
 
-                return aesAlg;
-            }
-            else
-            {
-                // Modern encryption with higher iteration count
-                var key = new Rfc2898DeriveBytes(secret, saltBytes, 600000, HashAlgorithmName.SHA256);
+            aesAlg.Key = derived[..keyLen];
+            aesAlg.IV = derived[keyLen..];
 
-                var aesAlg = Aes.Create();
-                aesAlg.Mode = CipherMode.CBC;
-                aesAlg.Padding = PaddingMode.PKCS7;
-
-                aesAlg.Key = key.GetBytes(aesAlg.KeySize / 8);
-                aesAlg.IV = key.GetBytes(aesAlg.BlockSize / 8);
-
-                return aesAlg;
-            }
+            return aesAlg;
 #else
             var saltBytes = Encoding.ASCII.GetBytes(salt);
             
@@ -537,7 +523,7 @@ namespace Certify.Core.Management
 
                 try
                 {
-                    cert = new X509Certificate2(pfxBytes);
+                    cert = X509CertificateLoader.LoadPkcs12(pfxBytes, null);
                 }
                 catch (Exception)
                 {
@@ -551,7 +537,7 @@ namespace Certify.Core.Management
                             var pfxPwd = cred["password"];
                             try
                             {
-                                cert = new X509Certificate2(pfxBytes, pfxPwd);
+                                cert = X509CertificateLoader.LoadPkcs12(pfxBytes, pfxPwd);
                             }
                             catch
                             {

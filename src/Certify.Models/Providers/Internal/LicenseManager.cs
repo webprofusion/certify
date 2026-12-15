@@ -244,10 +244,10 @@ namespace Certify.Providers.Internal
         private static byte[] Generate256BitsOfRandomEntropy()
         {
             var randomBytes = new byte[32]; // 32 Bytes will give us 256 bits.
-            using (var rngCsp = new RNGCryptoServiceProvider())
+            using (var rng = RandomNumberGenerator.Create())
             {
                 // Fill the array with cryptographically secure random bytes.
-                rngCsp.GetBytes(randomBytes);
+                rng.GetBytes(randomBytes);
             }
 
             return randomBytes;
@@ -256,10 +256,10 @@ namespace Certify.Providers.Internal
         private static byte[] Generate128BitsOfRandomEntropy()
         {
             var randomBytes = new byte[16]; // 16 Bytes will give us 128 bits.
-            using (var rngCsp = new RNGCryptoServiceProvider())
+            using (var rng = RandomNumberGenerator.Create())
             {
                 // Fill the array with cryptographically secure random bytes.
-                rngCsp.GetBytes(randomBytes);
+                rng.GetBytes(randomBytes);
             }
 
             return randomBytes;
@@ -349,7 +349,7 @@ namespace Certify.Providers.Internal
                         try
                         {
                             var result = JsonConvert.DeserializeObject<LicenseCheckResult>(jsonResult);
-                            return result;
+                            return result ?? new LicenseCheckResult { IsValid = false, StatusCode = LicenseCheckStatusCode.Unknown, ValidationMessage = "There was a problem validating this key. Please ensure you have the latest app version and try again later." };
                         }
                         catch (Exception ex)
                         {
@@ -445,7 +445,7 @@ namespace Certify.Providers.Internal
                         //validate given license key has not expired
                         var result = JsonConvert.DeserializeObject<LicenseKeyInstallResult>(jsonResult);
 
-                        return result;
+                        return result ?? new LicenseKeyInstallResult { IsSuccess = false, Message = "There was a problem validating this key. Please ensure you have the latest app version and try again later." };
                     }
                     else
                     {
@@ -553,7 +553,7 @@ namespace Certify.Providers.Internal
             return true;
         }
 
-        private bool DeleteLicenseKeyInstall(int productTypeId, string settingsPath)
+        private static bool DeleteLicenseKeyInstall(int productTypeId, string settingsPath)
         {
             try
             {
@@ -571,7 +571,7 @@ namespace Certify.Providers.Internal
             }
         }
 
-        private LicenseKeyInstallResult GetLicenseKeyInstallResult(int productTypeId, string settingsPath, string instanceId)
+        private LicenseKeyInstallResult? GetLicenseKeyInstallResult(int productTypeId, string settingsPath, string instanceId)
         {
             var filePath = Path.Combine(settingsPath, "reg_" + productTypeId);
             if (File.Exists(filePath))
@@ -589,7 +589,7 @@ namespace Certify.Providers.Internal
                     keysToTry.Add(Environment.MachineName);
                 }
 
-                if (!keysToTry.Any())
+                if (keysToTry.Count == 0)
                 {
                     Log("GetLicenseKeyInstallResult: no decryption key available");
                     return null;

@@ -7,7 +7,7 @@
     public class AcmeRequestException : Exception
     {
         /// <summary>
-        /// The RFC 8555 error type urn to report, see <see cref="AcmeErrorResponseService.AcmeErrorTypes"/>
+        /// The RFC 8555 error type urn to report, see <see cref="Acme.AcmeErrorResponseService.AcmeErrorTypes"/>
         /// </summary>
         public string ErrorType { get; }
 

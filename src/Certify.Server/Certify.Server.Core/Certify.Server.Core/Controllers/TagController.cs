@@ -257,7 +257,7 @@ namespace Certify.Service.Controllers
                 return new ActionResultConfig("Unauthorized: Tag administration permission required", false);
             }
 
-            return await _certifyManager.UpdateTagValue(request.ValueId, request.NewValue, request.Description);
+            return await _certifyManager.UpdateTagValue(request.ValueId, request.NewValue ?? string.Empty, request.Description);
         }
 
         [HttpDelete("values/{valueId}")]

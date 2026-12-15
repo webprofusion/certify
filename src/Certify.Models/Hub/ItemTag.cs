@@ -126,11 +126,6 @@ namespace Certify.Models.Hub
         public string Value { get; set; } = default!;
 
         /// <summary>
-        /// Optional description for this value
-        /// </summary>
-        public string? Description { get; set; }
-
-        /// <summary>
         /// Number of items using this tag value (denormalized for performance)
         /// </summary>
         public int UsageCount { get; set; }
@@ -187,7 +182,7 @@ namespace Certify.Models.Hub
 
     public class Tag
     {
-        public string CategoryKey { get; set; }
+        public string CategoryKey { get; set; } = string.Empty;
         public string? Value { get; set; }
     }
 

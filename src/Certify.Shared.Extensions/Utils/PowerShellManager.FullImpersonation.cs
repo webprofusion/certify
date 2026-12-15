@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security;
 using System.Security.Principal;
 using System.Text;
@@ -19,6 +20,7 @@ namespace Certify.Management
         private const int CreateUnicodeEnvironment = 0x00000400;
         private const int LogonWithProfile = 0x00000001;
 
+        [SupportedOSPlatform("windows")]
         private static ActionResult RunProcessWithFullImpersonation(ProcessStartInfo startInfo, Dictionary<string, string> credentials, string logonType, bool loadUserProfile, int timeoutMinutes, StringBuilder log, Action cleanup)
         {
             try
@@ -78,6 +80,7 @@ namespace Certify.Management
             };
         }
 
+        [SupportedOSPlatform("windows")]
         private static ActionResult StartProcessWithToken(ProcessStartInfo startInfo, SafeTokenHandle token, Dictionary<string, string> credentials, bool loadUserProfile, int timeoutMinutes, StringBuilder log)
         {
             IntPtr environment = IntPtr.Zero;

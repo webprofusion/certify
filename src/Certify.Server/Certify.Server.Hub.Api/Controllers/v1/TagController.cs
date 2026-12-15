@@ -12,6 +12,7 @@ namespace Certify.Server.Hub.Api.Controllers
     /// </remarks>
     /// <param name="logger"></param>
     /// <param name="client"></param>
+    /// <param name="mgmtAPI"></param>
     [ApiController]
     [Route("internal/v1/[controller]")]
     public partial class TagController(ILogger<TagController> logger, ICertifyInternalApiClient client, ManagementAPI mgmtAPI) : ApiControllerBase

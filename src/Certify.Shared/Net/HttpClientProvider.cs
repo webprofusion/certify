@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿#nullable enable
+using System.Net;
 using System.Net.Http;
 using Certify.Models.Providers;
 using Certify.Shared.Core.Utils;

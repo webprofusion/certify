@@ -510,6 +510,11 @@ namespace Certify.Server.Hub.Api.SignalR.ManagementHub
         /// <param name="managedCertificate"></param>
         public void UpdateCachedManagedInstanceItem(string instanceId, ManagedCertificate managedCertificate)
         {
+            if (string.IsNullOrWhiteSpace(managedCertificate?.Id))
+            {
+                return;
+            }
+
             ApplyCachedItemChange(instanceId, managedCertificate.Id, managedCertificate);
         }
 

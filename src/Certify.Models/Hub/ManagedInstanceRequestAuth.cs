@@ -34,18 +34,28 @@ namespace Certify.Models.Hub
 
         public static string DeriveSecretHash(string secret)
         {
+            var bytes = Encoding.UTF8.GetBytes(secret ?? string.Empty);
+#if NET5_0_OR_GREATER
+            return Convert.ToBase64String(SHA256.HashData(bytes));
+#else
             using (var sha = SHA256.Create())
             {
-                return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(secret ?? string.Empty)));
+                return Convert.ToBase64String(sha.ComputeHash(bytes));
             }
+#endif
         }
 
         public static string ComputeBodyHash(byte[]? bodyBytes)
         {
+            var bytes = bodyBytes ?? Array.Empty<byte>();
+#if NET5_0_OR_GREATER
+            return Convert.ToBase64String(SHA256.HashData(bytes));
+#else
             using (var sha = SHA256.Create())
             {
-                return Convert.ToBase64String(sha.ComputeHash(bodyBytes ?? Array.Empty<byte>()));
+                return Convert.ToBase64String(sha.ComputeHash(bytes));
             }
+#endif
         }
 
         public static string BuildPayload(string instanceId, string timestamp, string httpMethod, string requestPathAndQuery, string bodyHash)

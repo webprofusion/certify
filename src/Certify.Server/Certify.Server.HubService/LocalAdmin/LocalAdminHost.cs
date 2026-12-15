@@ -66,7 +66,7 @@ namespace Certify.Server.HubService.LocalAdmin
             string? socketPath = null;
             string authScheme;
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (OperatingSystem.IsWindows())
             {
                 EnsureCanHostPipe();
 
@@ -110,7 +110,7 @@ namespace Certify.Server.HubService.LocalAdmin
             {
                 await app.StartAsync();
 
-                if (socketPath != null)
+                if (socketPath != null && !OperatingSystem.IsWindows())
                 {
                     // a standard directory already excludes everyone else, this covers a directory set by CERTIFY_HUB_ADMIN_SOCKET
                     File.SetUnixFileMode(socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -174,6 +174,7 @@ namespace Certify.Server.HubService.LocalAdmin
         /// Make sure the socket's directory exists, and is ours alone where it is one of the standard locations, and clear a
         /// socket left by a previous run.
         /// </summary>
+        [UnsupportedOSPlatform("windows")]
         private static string PrepareSocketPath()
         {
             var socketPath = LocalAdminChannel.GetServerSocketPath();

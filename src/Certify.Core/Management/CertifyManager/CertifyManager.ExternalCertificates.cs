@@ -198,7 +198,7 @@ namespace Certify.Management
                     // only record a no-op status against it and report that to connected UI clients
                     if (!ShouldProcessSubscription(item, item.ExternalSource))
                     {
-                        _serviceLog?.Verbose("Skipping subscription check for {name} [{id}]: no update or poll is due, or attempts are being spaced out after repeated failures.", item.Name, item.Id);
+                        _serviceLog?.Verbose("Skipping subscription check for {name} [{id}]: no update or poll is due, or attempts are being spaced out after repeated failures.", item.Name ?? string.Empty, item.Id ?? string.Empty);
                         continue;
                     }
 
@@ -216,7 +216,7 @@ namespace Certify.Management
                     }
                     catch (Exception ex)
                     {
-                        _serviceLog?.Error(ex, "External certificate processing failed for {name} [{id}]", item.Name, item.Id);
+                        _serviceLog?.Error(ex, "External certificate processing failed for {name} [{id}]", item.Name ?? string.Empty, item.Id ?? string.Empty);
                     }
                 }
             }
@@ -285,7 +285,10 @@ namespace Certify.Management
                 }
 
                 // the window is open, so a later wait for it is logged again
-                _subscriptionsAwaitingMaintenanceWindow.TryRemove(item.Id, out _);
+                if (!string.IsNullOrEmpty(item.Id))
+                {
+                    _subscriptionsAwaitingMaintenanceWindow.TryRemove(item.Id, out _);
+                }
             }
 
             LogSubscriptionStart(item, sourceConfig, requestMode);
@@ -369,7 +372,7 @@ namespace Certify.Management
                 // against the copy of the item this request has been working on, so it is paced and reported like any
                 // other failure instead of being repeated on every pass and written over a stale copy
                 _tc?.TrackException(exp);
-                _serviceLog?.Error(exp, "External certificate request failed for {name} [{id}]", item.Name, item.Id);
+                _serviceLog?.Error(exp, "External certificate request failed for {name} [{id}]", item.Name ?? string.Empty, item.Id ?? string.Empty);
 
                 var failureMessage = $"External certificate request failed: {exp.Message}";
 
@@ -610,7 +613,7 @@ namespace Certify.Management
         /// <returns></returns>
         internal SubscriptionProcessResult DeferSubscriptionForMaintenanceWindow(ManagedCertificate item, string windowReason)
         {
-            if (_subscriptionsAwaitingMaintenanceWindow.TryAdd(item.Id, DateTimeOffset.UtcNow))
+            if (!string.IsNullOrEmpty(item.Id) && _subscriptionsAwaitingMaintenanceWindow.TryAdd(item.Id, DateTimeOffset.UtcNow))
             {
                 LogMessage(item.Id, $"Deferred external certificate fetch and deployment - {windowReason}");
             }
@@ -961,7 +964,7 @@ namespace Certify.Management
                     Message = $"ManagementHub source returned {ex.StatusCode}: {DescribeHubApiFailure(ex)}"
                 };
             }
-            catch (System.Net.Http.HttpRequestException ex)
+            catch (System.Net.Http.HttpRequestException)
             {
                 return new ExternalCertificateFetchResult
                 {
@@ -975,7 +978,7 @@ namespace Certify.Management
                 // timeout surfaces as TaskCanceledException rather than HttpRequestException, and reading the response
                 // or resolving credentials can fail in their own ways - none of which the caller can distinguish from
                 // success unless they are turned into a result here
-                _serviceLog?.Error(ex, "Unexpected error fetching external certificate for {name} [{id}] from {hubApiBase}", item.Name, item.Id, hubApiBase);
+                _serviceLog?.Error(ex, "Unexpected error fetching external certificate for {name} [{id}] from {hubApiBase}", item.Name ?? string.Empty, item.Id ?? string.Empty, hubApiBase);
 
                 return new ExternalCertificateFetchResult
                 {
@@ -1263,7 +1266,7 @@ namespace Certify.Management
             }
             catch (Exception ex)
             {
-                _serviceLog?.Error(ex, "Failed to write external certificate asset for {name} [{id}]", item.Name, item.Id);
+                _serviceLog?.Error(ex, "Failed to write external certificate asset for {name} [{id}]", item.Name ?? string.Empty, item.Id ?? string.Empty);
                 return null;
             }
         }
@@ -1394,7 +1397,7 @@ namespace Certify.Management
             }
             catch (Exception ex)
             {
-                _serviceLog?.Error(ex, "Failed to validate external certificate asset lifetime for {name} [{id}]", item.Name, item.Id);
+                _serviceLog?.Error(ex, "Failed to validate external certificate asset lifetime for {name} [{id}]", item.Name ?? string.Empty, item.Id ?? string.Empty);
                 return new ExternalCertificateValidationResult
                 {
                     IsValid = false,
@@ -1414,7 +1417,7 @@ namespace Certify.Management
                 return new ActionResult(SubscriptionPfxLoadErrorMessage, false);
             }
 
-            _serviceLog?.Information("Deploying external certificate update for {name} [{id}] - {reason}", item.Name, item.Id, reason);
+            _serviceLog?.Information("Deploying external certificate update for {name} [{id}] - {reason}", item.Name ?? string.Empty, item.Id ?? string.Empty, reason);
 
             // deployment tasks are performed by the caller once the overall request outcome is known, so that status
             // based task triggers are evaluated once using the mode applicable to this request
@@ -1482,7 +1485,7 @@ namespace Certify.Management
             }
             catch (Exception ex)
             {
-                _serviceLog?.Error(ex, "Failed to validate or parse external certificate asset for {name} [{id}]", item.Name, item.Id);
+                _serviceLog?.Error(ex, "Failed to validate or parse external certificate asset for {name} [{id}]", item.Name ?? string.Empty, item.Id ?? string.Empty);
                 return false;
             }
         }
@@ -1560,7 +1563,7 @@ namespace Certify.Management
             // stored copy of the item it works on, so nothing is recorded here against the copy the caller supplied
             var processResult = await ProcessSubscription(managedCertificate, requestMode, cancellationToken);
 
-            var updatedManagedCertificate = await _itemManager.GetById(managedCertificate.Id) ?? managedCertificate;
+            var updatedManagedCertificate = (!string.IsNullOrEmpty(managedCertificate.Id) ? await _itemManager.GetById(managedCertificate.Id) : null) ?? managedCertificate;
 
             result.ManagedItem = updatedManagedCertificate;
             result.IsSubscriptionUpdateDeferred = processResult.Outcome == SubscriptionRequestOutcome.Deferred;

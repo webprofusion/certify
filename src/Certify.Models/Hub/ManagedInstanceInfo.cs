@@ -30,7 +30,7 @@ namespace Certify.Models.Hub
         /// <summary>
         /// Effective friendly name for UI/display (custom title preferred).
         /// </summary>
-        public string DisplayTitle => string.IsNullOrWhiteSpace(CustomTitle) ? Title : CustomTitle;
+        public string DisplayTitle => string.IsNullOrWhiteSpace(CustomTitle) ? Title : CustomTitle!;
 
         public string OS { get; set; } = string.Empty;
         public string OSVersion { get; set; } = string.Empty;

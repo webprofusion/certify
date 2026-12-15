@@ -185,17 +185,19 @@ namespace Certify.Server.Hub.Api.Services.Acme
         /// </summary>
         public Task StoreAcmeOrder(string orderId, AcmeOrder orderDetails)
         {
-            if (orderDetails != null)
+            if (orderDetails == null)
             {
-                var now = DateTime.UtcNow;
-
-                if (orderDetails.CreatedAt == default)
-                {
-                    orderDetails.CreatedAt = now;
-                }
-
-                orderDetails.Expires = now.Add(AcmeBackgroundTaskService.OrderMaxAge);
+                return Task.CompletedTask;
             }
+
+            var now = DateTime.UtcNow;
+
+            if (orderDetails.CreatedAt == default)
+            {
+                orderDetails.CreatedAt = now;
+            }
+
+            orderDetails.Expires = now.Add(AcmeBackgroundTaskService.OrderMaxAge);
 
             _orders[orderId] = orderDetails;
             return Task.CompletedTask;

@@ -731,7 +731,7 @@ namespace Certify.Management
 
             if (UsesFullImpersonation(impersonationMode))
             {
-                if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                if (!OperatingSystem.IsWindows())
                 {
                     CleanupTempFiles();
                     return new ActionResult("PowerShell Full Impersonation is only supported on Windows.", false);

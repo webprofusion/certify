@@ -76,6 +76,11 @@ namespace Certify.Server.Hub.Api.SignalR
         {
             Debug.WriteLine($"Sending deleted managed cert message to UI: {item.Name}");
 
+            if (string.IsNullOrWhiteSpace(item?.InstanceId) || string.IsNullOrWhiteSpace(item.Id))
+            {
+                return;
+            }
+
             await _broadcaster.SendManagedItemRemoved(item.InstanceId, item.Id, item);
         }
 

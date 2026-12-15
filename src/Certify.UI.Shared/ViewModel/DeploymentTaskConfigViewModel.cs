@@ -354,7 +354,7 @@ namespace Certify.UI.ViewModel
         /// <summary>
         /// Call when a parameter value has been edited, to update which parameters apply
         /// </summary>
-        internal void OnParameterValueChanged(ProviderParameter parameter)
+        internal void NotifyParameterValueChanged(ProviderParameter parameter)
         {
             if (parameter != null && EditableParameters?.Any(p => p.DependsOnKey == parameter.Key) == true)
             {
