@@ -117,7 +117,7 @@ if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 }
 else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 {
-    builder.Services.AddSystemd()
+    builder.Services.AddCertifySystemd()
                 .AddHostedService<AgentBackgroundService>();
 }
 

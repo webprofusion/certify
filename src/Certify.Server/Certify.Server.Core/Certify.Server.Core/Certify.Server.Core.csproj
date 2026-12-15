@@ -41,5 +41,6 @@
     </ItemGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Certify.Server.Hub.Api.Tests" />
+        <InternalsVisibleTo Include="Certify.Tests.Server.Core.Unit" />
     </ItemGroup>
 </Project>
