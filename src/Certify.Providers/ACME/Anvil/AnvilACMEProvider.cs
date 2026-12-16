@@ -1660,6 +1660,22 @@ namespace Certify.Providers.ACME.Anvil
                         Message = msg
                     };
                 }
+                catch (Exception exp) when (exp is HttpRequestException || exp is TaskCanceledException)
+                {
+                    // Some CAs (e.g. step-ca) validate before responding and drop the connection if that takes too long, usually
+                    // because they can't reach the identifier. The CA may still have recorded the outcome, so this is not treated
+                    // as a failure here: the authorization status check which follows gets the actual result.
+                    var msg = $"The connection to the Certificate Authority failed or timed out while waiting for a response to the submitted challenge. The CA may be unable to reach {pendingAuthorization.Identifier?.Value} to validate it. Checking the authorization status. [{exp.GetBaseException().Message}]";
+
+                    log?.Warning(msg);
+
+                    return new StatusMessage
+                    {
+                        IsOK = true,
+                        HasWarning = true,
+                        Message = msg
+                    };
+                }
             }
             else
             {
