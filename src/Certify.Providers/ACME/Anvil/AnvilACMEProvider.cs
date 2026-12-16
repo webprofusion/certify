@@ -1221,7 +1221,7 @@ namespace Certify.Providers.ACME.Anvil
                                         Value = httpChallenge.KeyAuthz,
                                         ChallengeContext = httpChallenge,
                                         ResourceUri = $"http://{authzDomain.Replace("*.", "")}:{_providerSettings.HttpChallengePort}{_providerSettings.HttpChallengePathSuffix}{httpChallenge.Token}",
-                                        ResourcePath = $".well-known\\acme-challenge\\{httpChallenge.Token}",
+                                        ResourcePath = Path.Join(".well-known", "acme-challenge", httpChallenge.Token),
                                         IsValidated = (httpChallengeStatus.Status == ChallengeStatus.Valid)
                                     });
                                 }
