@@ -30,8 +30,9 @@
   },
   "Kestrel": {
     "Endpoints": {
+      // Plain http, so only available on this machine by default. Use the HTTPS example below for access from other machines.
       "SvcHttpEndpoint": {
-        "Url": "http://0.0.0.0:8080"
+        "Url": "http://127.0.0.1:8080"
       }
 
       // Example HTTPS config. Remove /* and */ to use, keep the comma before the entry so that the json remains valid. Before using, acquire a certificate for desired host e.g. certifyhub.intranet.yourdomain.com
