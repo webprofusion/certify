@@ -97,10 +97,19 @@ namespace Certify.UI.ViewModel
         /// </summary>
         public ObservableCollection<AccountDetails> AccountDetails = [];
 
-        public string GetDefaultAccountTitle(AccountDetails account)
+        private string GetAccountCATitle(AccountDetails account)
         {
             var ca = CertificateAuthorities.FirstOrDefault(c => c.Id == account.CertificateAuthorityId);
             return $"{ca?.Title.AsNullWhenBlank() ?? "[Unknown CA]"} [{(account.IsStagingAccount ? "Staging" : "Production")}]";
+        }
+
+        /// <summary>
+        /// The CA an account is for and whether it is staging or production, followed by the custom title if it has one
+        /// </summary>
+        public string GetAccountDisplayTitle(AccountDetails account)
+        {
+            var caTitle = GetAccountCATitle(account);
+            return string.IsNullOrWhiteSpace(account.Title) ? caTitle : $"{caTitle} - {account.Title}";
         }
 
         /// <summary>
@@ -120,20 +129,11 @@ namespace Certify.UI.ViewModel
 
             AccountDetails.Clear();
 
-            var tmpList = new List<AccountDetails>();
-            foreach (var a in list)
+            // not sorted by custom title: accounts for the same CA stay in service order, as a request uses the first one
+            foreach (var a in list.OrderBy(GetAccountCATitle))
             {
-                if (string.IsNullOrWhiteSpace(a.Title))
-                {
-                    a.Title = GetDefaultAccountTitle(a);
-                }
-                tmpList.Add(a);
+                AccountDetails.Add(a);
             }
-
-            tmpList
-                .OrderBy(t => t.Title)
-                .ToList()
-                .ForEach(a => AccountDetails.Add(a));
         }
 
         private List<Models.Shared.Validation.DnsPersistDirectoryInfo> _dnsPersistDirectories;

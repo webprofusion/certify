@@ -451,11 +451,11 @@
                                 <Label Width="160" Content="Certificate Authority" />
                                 <ComboBox
                                     Width="270"
-                                    DisplayMemberPath="Title"
-                                    ItemsSource="{Binding DnsPersistAccounts}"
+                                    DisplayMemberPath="Value"
+                                    ItemsSource="{Binding DnsPersistAccountOptions}"
                                     ToolTip="The records are for the account a request for this CA uses. Choose the certificate's CA."
                                     SelectedValue="{Binding SelectedDnsPersistAccountUri, UpdateSourceTrigger=PropertyChanged}"
-                                    SelectedValuePath="AccountURI" />
+                                    SelectedValuePath="Key" />
                             </StackPanel>
 
                             <StackPanel

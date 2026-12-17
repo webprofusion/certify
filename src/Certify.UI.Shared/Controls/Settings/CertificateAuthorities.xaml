@@ -7,10 +7,14 @@
     xmlns:local="clr-namespace:Certify.UI.Controls.Settings"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:res="clr-namespace:Certify.Locales;assembly=Certify.Locales"
+    xmlns:utils="clr-namespace:Certify.UI.Utils"
     d:DesignHeight="450"
     d:DesignWidth="800"
     Loaded="UserControl_Loaded"
     mc:Ignorable="d">
+    <UserControl.Resources>
+        <utils:AccountTitleConverter x:Key="AccountTitleConverter" />
+    </UserControl.Resources>
 
     <!--  Certificate Authority Preference  -->
     <StackPanel Orientation="Vertical">
@@ -94,7 +98,7 @@
                                     MinWidth="200"
                                     Margin="0,6,0,0"
                                     DockPanel.Dock="Left"
-                                    Text="{Binding Title}" />
+                                    Text="{Binding Converter={StaticResource AccountTitleConverter}}" />
 
 
                                 <Button

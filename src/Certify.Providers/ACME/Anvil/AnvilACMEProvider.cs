@@ -422,8 +422,8 @@ namespace Certify.Providers.ACME.Anvil
             }
             catch (Exception exp)
             {
-                var (_, _, message, _) = HandleAndLogAcmeException(log, exp);
-                return new ActionResult<AccountDetails>($"Failed to perform account key rollover. {message}", false);
+                var (exceptionHandled, _, message, unwrappedException) = HandleAndLogAcmeException(log, exp);
+                return new ActionResult<AccountDetails>($"Failed to perform account key rollover. {(exceptionHandled ? message : unwrappedException.Message)}", false);
             }
         }
 

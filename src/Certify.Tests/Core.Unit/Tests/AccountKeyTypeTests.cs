@@ -1,11 +1,16 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Certify.ACME.Anvil;
 using Certify.ACME.Anvil.Pkcs;
 using Certify.Models;
 using Certify.Providers.ACME.Anvil;
 using Certify.Shared.Core.Utils.PKI;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Certify.Core.Tests.Unit
@@ -209,6 +214,53 @@ namespace Certify.Core.Tests.Unit
                 {
                     Directory.Delete(tempDir, recursive: true);
                 }
+            }
+        }
+
+        [TestMethod]
+        public async Task ChangeAccountKeyReportsWhyItFailed()
+        {
+            // a CA which does not offer key change in its directory
+            var builder = WebApplication.CreateBuilder();
+            builder.Logging.ClearProviders();
+
+            await using var acmeServer = builder.Build();
+            acmeServer.Urls.Add("http://127.0.0.1:0");
+            acmeServer.Run(async context =>
+            {
+                var caUrl = $"http://{context.Request.Host}";
+                context.Response.Headers["Replay-Nonce"] = Guid.NewGuid().ToString("N");
+                await context.Response.WriteAsJsonAsync(new { newNonce = $"{caUrl}/nonce", newAccount = $"{caUrl}/new-account", newOrder = $"{caUrl}/new-order" });
+            });
+            await acmeServer.StartAsync();
+
+            var baseUrl = acmeServer.Urls.Single();
+            var tempDir = Directory.CreateTempSubdirectory("certify-keychange-test-").FullName;
+
+            try
+            {
+                var log = new Loggy(NullLogger.Instance);
+                var provider = new AnvilACMEProvider(new AnvilACMEProviderSettings
+                {
+                    AcmeBaseUri = $"{baseUrl}/directory",
+                    ServiceSettingsBasePath = tempDir,
+                    LegacySettingsPath = tempDir
+                });
+
+                await provider.InitProvider(log, new AccountDetails
+                {
+                    AccountKey = CSRUtils.GeneratePrivateKeyPem(null),
+                    AccountURI = $"{baseUrl}/account/1"
+                });
+
+                var result = await provider.ChangeAccountKey(log, newKeyType: StandardKeyTypes.ECDSA384);
+
+                Assert.IsFalse(result.IsSuccess);
+                Assert.Contains("not supported by the CA", result.Message);
+            }
+            finally
+            {
+                Directory.Delete(tempDir, recursive: true);
             }
         }
     }

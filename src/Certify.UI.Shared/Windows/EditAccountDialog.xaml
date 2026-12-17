@@ -375,6 +375,21 @@
                             Margin="128,0,0,0"
                             Style="{StaticResource Instructions}"
                             TextWrapping="Wrap">Changing the email address updates the account contact with the certificate authority.</TextBlock>
+
+                        <StackPanel Margin="0,8,0,4" Orientation="Horizontal">
+                            <Label
+                                Width="120"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Top"
+                                Content="Preferred Chain" />
+                            <TextBox
+                                Width="380"
+                                Height="26"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Controls:TextBoxHelper.Watermark="(optional) e.g. DST Root CA X3"
+                                Text="{Binding Item.PreferredChain}" />
+                        </StackPanel>
                     </StackPanel>
                 </TabItem>
 

@@ -138,6 +138,13 @@ namespace Certify.UI.ViewModel
         /// </summary>
         public List<AccountDetails> DnsPersistAccounts => AccountDetails.GetRequestAccounts(_appViewModel.AccountDetails, _appViewModel.CertificateAuthorities.Select(c => c.Id));
 
+        /// <summary>
+        /// Account URI and display title of each account in <see cref="DnsPersistAccounts"/>
+        /// </summary>
+        public List<KeyValuePair<string, string>> DnsPersistAccountOptions => DnsPersistAccounts
+            .Select(a => new KeyValuePair<string, string>(a.AccountURI, _appViewModel.GetAccountDisplayTitle(a)))
+            .ToList();
+
         public bool HasDnsPersistAccounts => DnsPersistAccounts?.Any() == true;
 
         public string? SelectedDnsPersistAccountUri
@@ -561,6 +568,7 @@ namespace Certify.UI.ViewModel
         {
             RaisePropertyChangedEvent(nameof(IsDnsPersistSelected));
             RaisePropertyChangedEvent(nameof(DnsPersistAccounts));
+            RaisePropertyChangedEvent(nameof(DnsPersistAccountOptions));
             RaisePropertyChangedEvent(nameof(HasDnsPersistAccounts));
             RaisePropertyChangedEvent(nameof(SelectedDnsPersistAccountUri));
             RaisePropertyChangedEvent(nameof(DnsPersistPolicyWildcard));

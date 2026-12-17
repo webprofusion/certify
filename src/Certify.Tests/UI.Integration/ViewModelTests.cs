@@ -1,9 +1,13 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Certify.Client;
 using Certify.Models;
 using Certify.Models.Config;
 using Certify.Models.Shared.Validation;
 using Certify.UI.ViewModel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace Certify.Tests.UI.Integration
 {
@@ -374,6 +378,32 @@ namespace Certify.Tests.UI.Integration
             CollectionAssert.Contains(notifiedProperties, nameof(model.IsSubscription), "Subscription settings visibility is notified when subscription mode is enabled.");
             CollectionAssert.Contains(notifiedProperties, nameof(model.IsExternalSourceItem));
             CollectionAssert.Contains(notifiedProperties, nameof(model.ShowStandardIdentifiersEditor));
+        }
+
+        [TestMethod]
+        public async Task AccountTitlesShowTheCAAndDoNotChangeAccountOrder()
+        {
+            var client = new Mock<ICertifyClient>();
+            client.Setup(c => c.GetAccounts(It.IsAny<AuthContext>())).ReturnsAsync(
+            [
+                new AccountDetails { ID = "1", CertificateAuthorityId = "ca-b", AccountURI = "https://b/1", Title = "Zebra" },
+                new AccountDetails { ID = "2", CertificateAuthorityId = "ca-b", AccountURI = "https://b/2", Title = "Aardvark" },
+                new AccountDetails { ID = "3", CertificateAuthorityId = "ca-a", AccountURI = "https://a/3", IsStagingAccount = true }
+            ]);
+
+            var model = new AppViewModel(client.Object) { IsServiceAvailable = true };
+            model.CertificateAuthorities.Add(new CertificateAuthority { Id = "ca-a", Title = "CA A" });
+            model.CertificateAuthorities.Add(new CertificateAuthority { Id = "ca-b", Title = "CA B" });
+
+            await model.RefreshAccountsList();
+
+            CollectionAssert.AreEqual(
+                new[] { "CA A [Staging]", "CA B [Production] - Zebra", "CA B [Production] - Aardvark" },
+                model.AccountDetails.Select(model.GetAccountDisplayTitle).ToArray());
+
+            // a request uses the first account the service holds for the CA, whatever the accounts are called
+            var requestAccounts = AccountDetails.GetRequestAccounts(model.AccountDetails, ["ca-a", "ca-b"]);
+            CollectionAssert.AreEqual(new[] { "3", "1" }, requestAccounts.Select(a => a.ID).ToArray());
         }
     }
 }

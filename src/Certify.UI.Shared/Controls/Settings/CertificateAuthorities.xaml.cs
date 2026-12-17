@@ -119,14 +119,11 @@ namespace Certify.UI.Controls.Settings
                 var button = sender as Button;
                 var account = button.DataContext as AccountDetails;
 
-                var defaultTitle = EditModel.MainViewModel.GetDefaultAccountTitle(account);
-                var customTitle = string.Equals(account.Title, defaultTitle, StringComparison.Ordinal) ? string.Empty : account.Title;
-
                 //present edit contact dialog
                 var d = new Windows.EditAccountDialog(new ContactRegistration
                 {
                     StorageKey = account.StorageKey,
-                    Title = customTitle,
+                    Title = account.Title,
                     AgreedToTermsAndConditions = true,
                     CertificateAuthorityId = account.CertificateAuthorityId,
                     EmailAddress = account.Email,
