@@ -62,6 +62,5 @@
         /// True when the backing data store is connected and operational
         /// </summary>
         public bool IsDataStoreAvailable { get; set; }
-        public object env { get; set; } = default!;
     }
 }

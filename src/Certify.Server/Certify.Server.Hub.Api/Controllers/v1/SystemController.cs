@@ -92,11 +92,7 @@ namespace Certify.Server.Hub.Api.Controllers
 
             var status = serviceAvailable && isDataStoreAvailable ? "OK" : "Degraded";
 
-#if DEBUG
-            var health = new HubHealth { Status = status, Detail = detail, Version = versionInfo, ServiceAvailable = serviceAvailable, IsDataStoreAvailable = isDataStoreAvailable, env = Environment.GetEnvironmentVariables() };
-#else
             var health = new HubHealth { Status = status, Detail = detail, Version = versionInfo, ServiceAvailable = serviceAvailable, IsDataStoreAvailable = isDataStoreAvailable };
-#endif
 
             return new OkObjectResult(health);
         }
