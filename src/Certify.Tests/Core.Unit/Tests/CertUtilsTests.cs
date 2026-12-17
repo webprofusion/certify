@@ -233,6 +233,39 @@ namespace Certify.Tests.Core.Unit.Tests
             Assert.Contains("-----END CERTIFICATE-----", pemString);
         }
 
+        /// <summary>
+        /// Create a PFX whose certificate has a signature algorithm the OS does not know, as Merkle Tree Certificates do
+        /// </summary>
+        private static byte[] CreatePfxWithUnknownSignatureAlgorithm()
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=unknown-sig.example.com", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var signed = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(7));
+
+            // swap sha256WithRSAEncryption (1.2.840.113549.1.1.11) for the unassigned 1.2.840.113549.1.1.99
+            var der = Convert.ToHexString(signed.RawData).Replace("06092A864886F70D01010B", "06092A864886F70D010163");
+
+            using var cert = X509CertificateLoader.LoadCertificate(Convert.FromHexString(der));
+            Assert.AreEqual("1.2.840.113549.1.1.99", cert.SignatureAlgorithm.Value);
+
+            using var certWithKey = cert.CopyWithPrivateKey(key);
+            return certWithKey.Export(X509ContentType.Pfx, TEST_PASSWORD);
+        }
+
+        [TestMethod, Description("Test PEM export of a certificate the OS cannot build a chain for")]
+        [DataRow(ExportFlags.PrivateKey, 0, true)]
+        [DataRow(ExportFlags.EndEntityCertificate, 1, false)]
+        [DataRow(ExportFlags.IntermediateCertificates, 0, false)]
+        [DataRow(ExportFlags.EndEntityCertificate | ExportFlags.IntermediateCertificates, 1, false)]
+        [DataRow(ExportFlags.PrivateKey | ExportFlags.EndEntityCertificate | ExportFlags.IntermediateCertificates | ExportFlags.RootCertificate, 1, true)]
+        public void TestExportWithUnknownSignatureAlgorithm(ExportFlags flags, int expectedCerts, bool expectKey)
+        {
+            var pem = CertUtils.GetCertComponentsAsPEMString(CreatePfxWithUnknownSignatureAlgorithm(), TEST_PASSWORD, flags);
+
+            Assert.HasCount(expectedCerts, GetCertificateSubjects(pem));
+            Assert.AreEqual(expectKey, ContainsPrivateKey(pem));
+        }
+
         [TestMethod, Description("Test CertDerToPem conversion")]
         public void TestCertDerToPem()
         {

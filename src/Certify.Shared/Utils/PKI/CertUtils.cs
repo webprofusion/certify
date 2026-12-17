@@ -95,7 +95,17 @@ namespace Certify.Shared.Core.Utils.PKI
                 {
                     // Always build the system chain as we may need it for missing components
                     builtChain = new X509Chain();
-                    builtChain.Build(cert);
+
+                    try
+                    {
+                        builtChain.Build(cert);
+                    }
+                    catch (CryptographicException)
+                    {
+                        // Windows cannot build a chain for a signature algorithm it does not know (e.g. Merkle Tree Certificates), export what the PFX holds
+                        builtChain.Dispose();
+                        builtChain = null;
+                    }
                 }
 
                 // Export end entity certificate (leaf) - always prefer from PFX if available
@@ -231,7 +241,7 @@ namespace Certify.Shared.Core.Utils.PKI
                 }
             }
 
-            if (!strictExport)
+            if (!strictExport && builtChain != null)
             {
                 // Now supplement with any missing intermediates from the built chain
                 // Skip index 0 (end entity) and last index (root)
