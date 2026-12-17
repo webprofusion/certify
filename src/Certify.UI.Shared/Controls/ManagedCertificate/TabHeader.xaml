@@ -38,11 +38,11 @@
                 FontSize="11">
                 <Label.Style>
                     <Style>
-                        <Setter Property="Label.Foreground" Value="{DynamicResource TextBrush}" />
+                        <Setter Property="Label.Foreground" Value="{DynamicResource MahApps.Brushes.Text}" />
                         <Setter Property="Label.FontWeight" Value="SemiBold" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type TabItem}}, Path=IsSelected}" Value="true">
-                                <Setter Property="Label.Foreground" Value="{DynamicResource TextBrush}" />
+                                <Setter Property="Label.Foreground" Value="{DynamicResource MahApps.Brushes.Text}" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>

@@ -2,6 +2,7 @@
 using System.Windows;
 using Certify.Models.Providers;
 using ControlzEx.Theming;
+using MahApps.Metro.Theming;
 using ToastNotifications;
 using ToastNotifications.Lifetime;
 using ToastNotifications.Messages;
@@ -31,6 +32,11 @@ namespace Certify.UI.Shared
 
     public static class AppHelper
     {
+        private const string LightTheme = "Light.Green";
+
+        private static readonly Theme _darkTheme = ThemeManager.Current.AddLibraryTheme(
+            new LibraryTheme(new Uri("pack://application:,,,/Certify.UI.Shared;component/Themes/Dark.Certify.xaml"), MahAppsLibraryThemeProvider.DefaultInstance));
+
         public static string ToggleTheme(System.Windows.Application application, Certify.UI.ViewModel.AppViewModel mainViewModel, string initialTheme = null)
         {
 
@@ -38,11 +44,11 @@ namespace Certify.UI.Shared
             {
                 if (initialTheme == "Dark")
                 {
-                    ThemeManager.Current.ChangeTheme(application, "Dark.Green");
+                    ThemeManager.Current.ChangeTheme(application, _darkTheme);
                 }
                 else
                 {
-                    ThemeManager.Current.ChangeTheme(application, "Light.Green");
+                    ThemeManager.Current.ChangeTheme(application, LightTheme);
                 }
 
                 // refresh bindings to force dynamic resources to redraw
@@ -56,12 +62,12 @@ namespace Certify.UI.Shared
 
                 if (theme.BaseColorScheme == "Light")
                 {
-                    ThemeManager.Current.ChangeTheme(application, "Dark.Green");
+                    ThemeManager.Current.ChangeTheme(application, _darkTheme);
                     themeSelection = "Dark";
                 }
                 else
                 {
-                    ThemeManager.Current.ChangeTheme(application, "Light.Green");
+                    ThemeManager.Current.ChangeTheme(application, LightTheme);
                     themeSelection = "Light";
                 }
 

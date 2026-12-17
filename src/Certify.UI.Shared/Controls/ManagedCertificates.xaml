@@ -230,7 +230,6 @@
                 Width="Auto"
                 Height="Auto"
                 Margin="0,10,0,0"
-                BorderBrush="{DynamicResource WindowTitleColorBrush}"
                 Visibility="{Binding SelectedItem, Converter={StaticResource NullCollapsedConverter}}" />
             <StackPanel
                 Height="Auto"

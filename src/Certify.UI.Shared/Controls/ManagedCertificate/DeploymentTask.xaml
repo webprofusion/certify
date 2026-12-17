@@ -240,14 +240,14 @@
                                                             </Border>
                                                             <Border
                                                                 Padding="5,1"
-                                                                BorderBrush="{DynamicResource ValidationSummaryColor5}"
+                                                                BorderBrush="{DynamicResource MahApps.Brushes.ValidationSummary5}"
                                                                 BorderThickness="1"
                                                                 CornerRadius="3"
                                                                 Visibility="{Binding IsExperimental, Converter={StaticResource ResourceKey=BoolToVisConverter}}">
                                                                 <TextBlock
                                                                     FontSize="10"
                                                                     FontWeight="SemiBold"
-                                                                    Foreground="{DynamicResource ValidationSummaryColor5}"
+                                                                    Foreground="{DynamicResource MahApps.Brushes.ValidationSummary5}"
                                                                     Text="Experimental" />
                                                             </Border>
                                                         </StackPanel>

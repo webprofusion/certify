@@ -40,7 +40,6 @@
         <ListView
             Margin="0,0,0,0"
             HorizontalContentAlignment="Stretch"
-            BorderBrush="{DynamicResource IdealForegroundDisabledBrush}"
             ItemsSource="{Binding ProgressResults}"
             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
             SelectionMode="Single">
