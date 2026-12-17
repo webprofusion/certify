@@ -229,9 +229,7 @@ namespace Certify.Server.Hub.Api.Controllers
                 }
             }
 
-            var format = string.IsNullOrWhiteSpace(request.Format) ? "pfx" : request.Format.Trim().ToLowerInvariant();
-            var wantsReencryptedPfx = format == "pfx" && (request.GeneratePassphrase || !string.IsNullOrEmpty(request.Passphrase));
-            var exportFormat = wantsReencryptedPfx ? "pem_fullchain_key" : format;
+            var (format, exportFormat, _) = TempCertificateDownloadStore.ResolveExportFormat(request);
 
             var export = await _mgmtAPI.FetchCertificateExport(instanceId, managedCertId, exportFormat, request.StrictExport);
             if (!export.IsReplied)
@@ -245,66 +243,37 @@ namespace Certify.Server.Hub.Api.Controllers
                 return Problem(detail: exportResult?.Message ?? "The instance did not return the certificate export.", statusCode: (int)HttpStatusCode.BadRequest);
             }
 
-            byte[] payloadBytes;
-            string? effectivePassphrase = null;
-
-            if (wantsReencryptedPfx)
-            {
-                effectivePassphrase = request.GeneratePassphrase
-                    ? TempCertificateDownloadStore.GeneratePassphrase()
-                    : request.Passphrase;
-
-                try
-                {
-                    payloadBytes = TempCertificateDownloadStore.BuildPkcs12FromPem(exportResult.Result, effectivePassphrase!);
-                }
-                catch (Exception ex)
-                {
-                    return Problem(detail: $"Could not package PKCS#12 certificate: {ex.Message}", statusCode: (int)HttpStatusCode.BadRequest);
-                }
-            }
-            else
-            {
-                payloadBytes = exportResult.Result;
-            }
-
             var ownerPrincipalId = instancePrincipalId ?? CurrentAuthContext?.UserId;
-            var staged = _tempDownloadStore.Stage(
-                payloadBytes,
-                format,
+            var baseUrl = Request?.Host.HasValue == true
+                ? $"{Request.Scheme}://{Request.Host}{Request.PathBase}"
+                : null;
+
+            var outcome = _tempDownloadStore.PrepareStagedDownload(
+                exportResult.Result,
                 instanceId,
                 managedCertId,
                 ownerPrincipalId,
-                request.TtlSeconds,
-                request.MaxDownloads);
+                request,
+                baseUrl);
 
-            if (staged == null)
+            if (!outcome.IsSuccess || outcome.Response == null)
             {
-                return Problem(detail: "Too many active temporary certificate downloads. Try again shortly.", statusCode: (int)HttpStatusCode.TooManyRequests);
-            }
+                var statusCode = outcome.IsAtCapacity
+                    ? (int)HttpStatusCode.TooManyRequests
+                    : (int)HttpStatusCode.BadRequest;
 
-            var relativeUrl = $"/api/v1/certificate/temp/{staged.Token}{staged.FileExtension}";
-            var downloadUrl = Request?.Host.HasValue == true
-                ? $"{Request.Scheme}://{Request.Host}{Request.PathBase}{relativeUrl}"
-                : relativeUrl;
+                return Problem(detail: outcome.ErrorMessage ?? "Could not prepare temporary certificate download.", statusCode: statusCode);
+            }
 
             _logger.LogInformation(
                 "Prepared temporary certificate download for instance {InstanceId}, certificate {ManagedCertId}, format {Format}, maxDownloads {MaxDownloads}, expiresAt {ExpiresAt}",
                 instanceId,
                 managedCertId,
                 format,
-                staged.MaxDownloads,
-                staged.ExpiresAt);
+                outcome.Response.MaxDownloads,
+                outcome.Response.ExpiresAt);
 
-            return Ok(new TempCertificateDownloadResponse
-            {
-                Token = staged.Token,
-                DownloadUrl = downloadUrl,
-                RelativeUrl = relativeUrl,
-                Passphrase = effectivePassphrase,
-                ExpiresAt = staged.ExpiresAt,
-                MaxDownloads = staged.MaxDownloads
-            });
+            return Ok(outcome.Response);
         }
 
         /// <summary>

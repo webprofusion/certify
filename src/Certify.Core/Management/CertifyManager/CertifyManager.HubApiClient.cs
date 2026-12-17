@@ -1,9 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Certify.Models.Hub;
 
 namespace Certify.Management
 {
@@ -143,9 +146,59 @@ namespace Certify.Management
         }
 
         /// <summary>
+        /// Hub API client for the Hub's own integrated instance, which has no joining credentials to call the Hub API with:
+        /// temporary downloads are prepared and revoked in-process. The base URL is only used to build the download URL.
+        /// </summary>
+        private sealed class DirectManagementHubApiClient : Certify.Server.Hub.Api.Client
+        {
+            private readonly IDirectHubApiProvider _provider;
+
+            public DirectManagementHubApiClient(HttpClient httpClient, IDirectHubApiProvider provider, string baseUrl)
+                : base(httpClient)
+            {
+                _provider = provider;
+                BaseUrl = baseUrl.TrimEnd('/') + "/";
+            }
+
+            public override async Task<TempCertificateDownloadResponse> PrepareTempDownloadAsync(
+                string instanceId,
+                string managedCertId,
+                TempCertificateDownloadRequest body,
+                CancellationToken cancellationToken)
+            {
+                var result = await _provider.PrepareTempDownloadAsync(
+                    BaseUrl,
+                    instanceId,
+                    managedCertId,
+                    body ?? new TempCertificateDownloadRequest(),
+                    cancellationToken);
+
+                if (result?.IsSuccess == true && result.Result != null)
+                {
+                    return result.Result;
+                }
+
+                var message = result?.Message ?? "Failed to prepare temporary certificate download on Management Hub.";
+                throw new Certify.Server.Hub.Api.ApiException(
+                    message,
+                    (int)HttpStatusCode.BadRequest,
+                    message,
+                    new Dictionary<string, IEnumerable<string>>(),
+                    null);
+            }
+
+            public override Task RevokeTempDownloadAsync(string token, CancellationToken cancellationToken)
+            {
+                _provider.TryRevokeTempDownload(token);
+                return Task.CompletedTask;
+            }
+        }
+
+        /// <summary>
         /// Creates a Management Hub API client configured with this instance's resolved Management Hub URL
-        /// and Managed Instance identity credentials, for use by deployment tasks that need to call the Hub API.
-        /// Returns null when the Hub URL or joining credentials are not configured.
+        /// and Managed Instance identity credentials (or in-process Hub provider when running on the Hub itself),
+        /// for use by deployment tasks that need to call the Hub API.
+        /// Returns null when the Hub URL (or joining credentials, for a joined instance) is not configured.
         /// </summary>
         private async Task<Certify.Server.Hub.Api.Client?> CreateManagedInstanceHubApiClientAsync()
         {
@@ -153,6 +206,13 @@ namespace Certify.Management
             if (string.IsNullOrWhiteSpace(hubApiBase))
             {
                 return null;
+            }
+
+            if (_isDirectMgmtHubBackend)
+            {
+                return _directHubApiProvider == null
+                    ? null
+                    : new DirectManagementHubApiClient(new HttpClient(CreateHubApiMessageHandler()), _directHubApiProvider, hubApiBase);
             }
 
             var secret = await GetHubClientSecret(null);

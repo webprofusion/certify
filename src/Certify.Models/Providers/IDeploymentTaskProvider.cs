@@ -24,6 +24,11 @@ namespace Certify.Providers.DeploymentTasks
         public bool IsManagementHubAvailable { get; set; }
 
         /// <summary>
+        /// True if this instance is the Management Hub itself (rather than a joined managed instance)
+        /// </summary>
+        public bool IsManagementHub { get; set; }
+
+        /// <summary>
         /// Hub-assigned instance ID of this instance when connected to (or acting as) a Management Hub
         /// </summary>
         public string HubAssignedInstanceId { get; set; }

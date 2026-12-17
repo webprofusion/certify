@@ -374,6 +374,7 @@ namespace Certify.Management
             PowershellExecutionPolicy = _serverConfig.PowershellExecutionPolicy,
             UseModernPFXAlgs = CoreAppSettings.Current.UseModernPFXAlgs,
             IsManagementHubAvailable = IsManagementHubAvailable(),
+            IsManagementHub = _isMgtmHubBackend || _isDirectMgmtHubBackend || _serverConfig.IsManagementHub,
             HubAssignedInstanceId = _serverConfig.HubAssignedInstanceId,
             ManagementHubApiClient = await CreateManagedInstanceHubApiClientAsync()
         };

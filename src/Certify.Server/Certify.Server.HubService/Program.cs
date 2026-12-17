@@ -250,6 +250,7 @@ builder.Services.AddSingleton<Certify.Server.Hub.Api.Services.Activity.HubActivi
 builder.Services.AddTransient<IInstanceManagementHub, InstanceManagementHub>();
 
 builder.Services.AddTransient<IManagementServerClient, DirectManagementServerClient>();
+builder.Services.AddSingleton<Certify.Management.IDirectHubApiProvider, DirectHubApiProvider>();
 
 if (hasHubSettingsConfig)
 {

@@ -135,7 +135,9 @@ namespace Certify.Management
         Task<ActionResult<HubJoiningInfo>> CheckManagementHubCredentials(string url, ClientSecret clientSecret, bool registerInstance = false, bool reissueRequestAuthSecret = false);
 
         Task<InstanceCommandResult> PerformHubCommandWithResult(InstanceCommandRequest arg);
+        Task<ActionResult<byte[]>> ExportCertificate(string managedCertId, string format, bool strictExport = false);
         void SetDirectManagementClient(IManagementServerClient client);
+        void SetDirectHubApiProvider(IDirectHubApiProvider provider);
         void EnableManagementHubBackend(bool isDirectHubBackend);
         ManagedInstanceInfo GetManagedInstanceInfo();
         Task<ActionResult> CheckManagementHubConnectionStatus();

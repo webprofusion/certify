@@ -83,6 +83,7 @@ namespace Certify.Server.HubService.Services
             // setup direct management client, this tells the primary backend CertifyManager instance to talk directly to the management hub instead of via SignalR.
             // Resolved only now: creating it reads the instance info, which is not available until init has completed.
             _certifyManager.SetDirectManagementClient(_serviceProvider.GetRequiredService<IManagementServerClient>());
+            _certifyManager.SetDirectHubApiProvider(_serviceProvider.GetRequiredService<IDirectHubApiProvider>());
 
             statusReporting.OnManagedCertificateUpdated += OnManagedCertificateUpdated;
         }

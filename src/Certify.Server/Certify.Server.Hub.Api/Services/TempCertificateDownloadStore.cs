@@ -4,6 +4,7 @@ using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
+using Certify.Models.Hub;
 
 namespace Certify.Server.Hub.Api.Services
 {
@@ -26,6 +27,14 @@ namespace Certify.Server.Hub.Api.Services
         public required string FileExtension { get; init; }
         public required DateTimeOffset ExpiresAt { get; init; }
         public required int MaxDownloads { get; init; }
+    }
+
+    public sealed class StageTempDownloadOutcome
+    {
+        public bool IsSuccess { get; init; }
+        public bool IsAtCapacity { get; init; }
+        public string? ErrorMessage { get; init; }
+        public TempCertificateDownloadResponse? Response { get; init; }
     }
 
     /// <summary>
@@ -109,6 +118,94 @@ namespace Certify.Server.Hub.Api.Services
             }
 
             return ("text/plain", ".pem", $"{normalized}.pem");
+        }
+
+        public static (string NormalizedFormat, string ExportFormat, bool WantsReencryptedPfx) ResolveExportFormat(TempCertificateDownloadRequest request)
+        {
+            var format = string.IsNullOrWhiteSpace(request.Format) ? "pfx" : request.Format.Trim().ToLowerInvariant();
+            var wantsReencryptedPfx = format == "pfx" && (request.GeneratePassphrase || !string.IsNullOrEmpty(request.Passphrase));
+            var exportFormat = wantsReencryptedPfx ? "pem_fullchain_key" : format;
+            return (format, exportFormat, wantsReencryptedPfx);
+        }
+
+        /// <summary>
+        /// Package (when PKCS#12 re-encryption is requested), stage, and build the download response for exported certificate bytes.
+        /// </summary>
+        public StageTempDownloadOutcome PrepareStagedDownload(
+            byte[] exportedBytes,
+            string instanceId,
+            string managedCertId,
+            string? ownerPrincipalId,
+            TempCertificateDownloadRequest request,
+            string? baseUrl)
+        {
+            var (format, _, wantsReencryptedPfx) = ResolveExportFormat(request);
+
+            byte[] payloadBytes;
+            string? effectivePassphrase = null;
+
+            if (wantsReencryptedPfx)
+            {
+                effectivePassphrase = request.GeneratePassphrase
+                    ? GeneratePassphrase()
+                    : request.Passphrase;
+
+                try
+                {
+                    payloadBytes = BuildPkcs12FromPem(exportedBytes, effectivePassphrase!);
+                }
+                catch (Exception ex)
+                {
+                    return new StageTempDownloadOutcome
+                    {
+                        IsSuccess = false,
+                        ErrorMessage = $"Could not package PKCS#12 certificate: {ex.Message}"
+                    };
+                }
+            }
+            else
+            {
+                payloadBytes = exportedBytes;
+            }
+
+            var staged = Stage(
+                payloadBytes,
+                format,
+                instanceId,
+                managedCertId,
+                ownerPrincipalId,
+                request.TtlSeconds,
+                request.MaxDownloads);
+
+            if (staged == null)
+            {
+                return new StageTempDownloadOutcome
+                {
+                    IsSuccess = false,
+                    IsAtCapacity = true,
+                    ErrorMessage = "Too many active temporary certificate downloads. Try again shortly."
+                };
+            }
+
+            var relativeUrl = $"/api/v1/certificate/temp/{staged.Token}{staged.FileExtension}";
+            var normalizedBase = baseUrl?.Trim().TrimEnd('/');
+            var downloadUrl = !string.IsNullOrWhiteSpace(normalizedBase)
+                ? $"{normalizedBase}{relativeUrl}"
+                : relativeUrl;
+
+            return new StageTempDownloadOutcome
+            {
+                IsSuccess = true,
+                Response = new TempCertificateDownloadResponse
+                {
+                    Token = staged.Token,
+                    DownloadUrl = downloadUrl,
+                    RelativeUrl = relativeUrl,
+                    Passphrase = effectivePassphrase,
+                    ExpiresAt = staged.ExpiresAt,
+                    MaxDownloads = staged.MaxDownloads
+                }
+            };
         }
 
         /// <summary>

@@ -24,6 +24,7 @@ namespace Certify.Management
     public partial class CertifyManager
     {
         private IManagementServerClient _managementServerClient;
+        private IDirectHubApiProvider? _directHubApiProvider;
 
         /// <summary>
         /// The hub url the current management server client connects to. A client stays with the url it was created
@@ -492,6 +493,11 @@ namespace Certify.Management
             _managementServerClient = client;
 
             FlushPendingHubActivity();
+        }
+
+        public void SetDirectHubApiProvider(IDirectHubApiProvider provider)
+        {
+            _directHubApiProvider = provider;
         }
 
         public async Task<HubInfo> GetHubInfo()
@@ -1623,7 +1629,7 @@ namespace Certify.Management
                     _serverConfig.PreferModernPowershell = configVal.PreferModernPowershell;
                     _serverConfig.CustomPowerShellPaths = configVal.CustomPowerShellPaths ?? [];
 
-                    _serverConfig.ManagementServerHubAPI = configVal.ManagementServerHubAPI;
+                    _serverConfig.ManagementServerHubAPI = configVal.ManagementServerHubAPI?.Trim() ?? string.Empty;
                     _serverConfig.ManagementServerHubEndpoint = configVal.ManagementServerHubEndpoint;
                     _serverConfig.UseHTTPS = configVal.UseHTTPS;
                     _serverConfig.Host = configVal.Host;
