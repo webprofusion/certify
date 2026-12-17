@@ -12,6 +12,7 @@ using Certify.Models.Config.Migration;
 using Certify.Models.Providers;
 using Certify.Providers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Newtonsoft.Json;
 
 namespace Certify.Tests.Core.Unit.Tests
 {
@@ -95,6 +96,38 @@ namespace Certify.Tests.Core.Unit.Tests
             }, isPreview: false);
 
             CollectionAssert.AreEquivalent(new[] { "cred-task", "cred-token" }, export.Content.StoredCredentials.Select(c => c.StorageKey).ToArray());
+        }
+
+        [TestMethod, Description("Ensure a file which is not an export package is rejected rather than read as a null or blank package")]
+        [DataRow("")]
+        [DataRow("  ")]
+        [DataRow("null")]
+        [DataRow("{}")]
+        [DataRow("[]")]
+        [DataRow("not json")]
+        [DataRow("{\"FormatVersion\":1,\"Content\":{")]
+        [DataRow("{\"Content\":{},\"EncryptionValidation\":{\"Content\":\"!not base64\"}}")]
+        public void TestPackageFromJsonRejectsInvalidContent(string json)
+        {
+            Assert.IsNull(ImportExportPackage.FromJson(json));
+        }
+
+        [TestMethod, Description("Ensure an exported package can be read back from file content")]
+        public async Task TestPackageFromJsonReadsExport()
+        {
+            var itemStore = new TestManagedItemStore(CreateManagedCertificate("managed-1", "example.com", null, null));
+            var migrationManager = new MigrationManager(itemStore, new TestCredentialsManager(), new List<ITargetWebServer>());
+
+            var export = await migrationManager.PerformExport(new ManagedCertificateFilter(), new ExportSettings { EncryptionSecret = "secret" }, isPreview: false);
+
+            // the desktop app omits null values when it writes an export file
+            var json = JsonConvert.SerializeObject(export, new JsonSerializerSettings { Formatting = Formatting.Indented, NullValueHandling = NullValueHandling.Ignore });
+            var package = ImportExportPackage.FromJson(json);
+
+            Assert.AreEqual("managed-1", package?.Content?.ManagedCertificates?.Single().Id);
+
+            var steps = await migrationManager.PerformImport(package, new ImportSettings { EncryptionSecret = "secret" }, isPreviewMode: true);
+            Assert.IsFalse(steps.Any(s => s.HasError));
         }
 
         [TestMethod, Description("Ensure import stops when the provided password cannot decrypt secrets")]

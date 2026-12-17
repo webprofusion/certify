@@ -56,12 +56,9 @@ namespace Certify.UI.Windows
             {
                 var filePath = dialog.FileName;
 
-                var json = System.IO.File.ReadAllText(filePath);
-                try
-                {
-                    Model.Package = JsonConvert.DeserializeObject<ImportExportPackage>(json);
-                }
-                catch (Exception)
+                Model.Package = ImportExportPackage.FromJson(System.IO.File.ReadAllText(filePath));
+
+                if (Model.Package == null)
                 {
                     MessageBox.Show("The selected file could not be read as a valid Import Package.");
                     return;

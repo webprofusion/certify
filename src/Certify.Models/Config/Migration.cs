@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 
 namespace Certify.Models.Config.Migration
 {
@@ -62,6 +63,23 @@ namespace Certify.Models.Config.Migration
         public string? EncryptionSalt { get; set; } = string.Empty;
 
         public List<string> Errors { get; set; } = new();
+
+        /// <summary>
+        /// Read a package from the content of an export file
+        /// </summary>
+        /// <returns>null if the content is not an export package, including an empty file</returns>
+        public static ImportExportPackage? FromJson(string json)
+        {
+            try
+            {
+                var package = JsonConvert.DeserializeObject<ImportExportPackage>(json);
+                return package?.Content == null ? null : package;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
     }
 
     public class EncryptedContent

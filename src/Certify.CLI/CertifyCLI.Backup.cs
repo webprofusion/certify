@@ -61,17 +61,15 @@ namespace Certify.CLI
             Console.WriteLine("Performing import: " + filename);
 
             var json = System.IO.File.ReadAllText(filename);
-            var importRequest = new ImportRequest { IsPreviewMode = isPreview, Settings = new ImportSettings { EncryptionSecret = secret } };
-            try
-            {
-                importRequest.Package = JsonConvert.DeserializeObject<ImportExportPackage>(json);
-            }
-            catch (Exception)
+            var package = ImportExportPackage.FromJson(json);
+
+            if (package == null)
             {
                 Console.WriteLine("The selected file could not be read as a valid Import Package.");
                 return;
             }
 
+            var importRequest = new ImportRequest { Package = package, IsPreviewMode = isPreview, Settings = new ImportSettings { EncryptionSecret = secret } };
             var importSteps = await _certifyClient.PerformImport(importRequest, authContext: null);
 
             foreach (var s in importSteps)
