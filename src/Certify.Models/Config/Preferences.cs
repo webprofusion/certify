@@ -312,6 +312,11 @@ namespace Certify.Models
         public bool StoreCertificateIntermediates { get; set; }
 
         /// <summary>
+        /// If true, allows automatic binding deployment (e.g. IIS) for Merkle Tree Certificates. Disabled by default until Windows/IIS supports them.
+        /// </summary>
+        public bool EnableMerkleTreeBindingDeployment { get; set; }
+
+        /// <summary>
         /// If true, system CA roots etc are loaded during chain build to help validate chain
         /// </summary>
         public bool EnableIssuerCache { get; set; }

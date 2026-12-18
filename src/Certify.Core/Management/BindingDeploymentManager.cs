@@ -51,7 +51,7 @@ namespace Certify.Core.Management
         /// <param name="pfxPath">  </param>
         /// <param name="cleanupCertStore">  </param>
         /// <returns>  </returns>
-        public async Task<List<ActionStep>> StoreAndDeploy(IBindingDeploymentTarget deploymentTarget, ManagedCertificate managedCertificate, string pfxPath, string pfxPwd, bool isPreviewOnly, string certStoreName, bool storeIntermediates = false, string keyStorageProviderName = null, ILog log = null)
+        public async Task<List<ActionStep>> StoreAndDeploy(IBindingDeploymentTarget deploymentTarget, ManagedCertificate managedCertificate, string pfxPath, string pfxPwd, bool isPreviewOnly, string certStoreName, bool storeIntermediates = false, string keyStorageProviderName = null, ILog log = null, bool allowMerkleTreeBindingDeployment = false)
         {
             var actions = new List<ActionStep>();
 
@@ -147,19 +147,29 @@ namespace Certify.Core.Management
                         .Where(d => !string.IsNullOrEmpty(d))
                         .ToList();
 
-                    // depending on our deployment mode we decide which sites/bindings to update:
-                    // Merkle Tree Certificates can't be used by the binding targets (e.g. IIS), so bindings are matched but left as they are
-                    var deployments = await DeployToAllTargetBindings(deploymentTarget, managedCertificate, requestConfig, certStoreName, certHash, dnsHosts, isPreviewOnly || isMerkleTreeCertificate);
+                    var skipMerkleTreeBindings = isMerkleTreeCertificate && !allowMerkleTreeBindingDeployment;
 
-                    if (isMerkleTreeCertificate && deployments.Any())
+                    // depending on our deployment mode we decide which sites/bindings to update:
+                    // Merkle Tree Certificates can't be used by Windows binding targets (e.g. IIS) unless explicitly enabled, so bindings are matched but left as they are
+                    var deployments = await DeployToAllTargetBindings(deploymentTarget, managedCertificate, requestConfig, certStoreName, certHash, dnsHosts, isPreviewOnly || skipMerkleTreeBindings);
+
+                    if (skipMerkleTreeBindings)
                     {
-                        actions.Add(new ActionStep
+                        var skippedBindings = deployments.Where(d => d.Category == "Deployment.AddBinding" || d.Category == "Deployment.UpdateBinding").ToList();
+                        var otherSteps = deployments.Where(d => d.Category != "Deployment.AddBinding" && d.Category != "Deployment.UpdateBinding").ToList();
+
+                        actions.AddRange(otherSteps);
+
+                        if (skippedBindings.Any())
                         {
-                            HasError = true,
-                            Title = "Bindings Not Updated",
-                            Category = "Deployment.Unsupported",
-                            Description = $"{deployments.Count} matching binding(s) not updated: Windows does not currently support Merkle Tree Certificates, so clients would be unable to connect. Set the deployment mode to Certificate Store Only or No Deployment, and use a deployment task for a server which supports them."
-                        });
+                            actions.Add(new ActionStep
+                            {
+                                HasError = true,
+                                Title = "Bindings Not Updated",
+                                Category = "Deployment.Unsupported",
+                                Description = $"{skippedBindings.Count} matching binding(s) not updated: Windows does not currently support Merkle Tree Certificates, so clients would be unable to connect. Set the deployment mode to Certificate Store Only or No Deployment, use a deployment task for a server which supports them, or enable IIS binding deployment for Merkle Tree Certificates in Settings."
+                            });
+                        }
                     }
                     else
                     {

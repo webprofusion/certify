@@ -11,6 +11,7 @@ using System.Security.Principal;
 using System.Threading.Tasks;
 using Certify.Models;
 using Certify.Models.Providers;
+using Certify.Shared.Core.Utils.PKI;
 using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto;
@@ -608,6 +609,11 @@ namespace Certify.Management
                     if (storeIntermediates)
                     {
                         StoreCertificateIntermediatesFromPfx(pfxFile, pwd, storedCert.Thumbprint);
+                    }
+
+                    if (IsWindows && CertUtils.IsMerkleTreeCertificate(storedCert))
+                    {
+                        log?.Warning("Certificate Store: this is a Merkle Tree Certificate, which Windows services such as IIS and Remote Desktop cannot currently use.");
                     }
 
                     return storedCert;

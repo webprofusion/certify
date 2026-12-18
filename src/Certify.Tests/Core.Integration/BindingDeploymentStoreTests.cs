@@ -673,5 +673,51 @@ namespace Certify.Core.Tests
                 File.Delete(pfxPath);
             }
         }
+
+        [TestMethod, Description("A Merkle Tree Certificate updates bindings when explicitly enabled")]
+        public async Task MerkleTreeCertificateUpdatesBindingsWhenEnabled()
+        {
+            var pfxPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.pfx");
+            File.WriteAllBytes(pfxPath, MerkleTreeTestCertificate.CreatePfx("test.com", ""));
+
+            try
+            {
+                var target = new Mock<IBindingDeploymentTarget>();
+                target.Setup(t => t.GetAllTargetItems()).ReturnsAsync(new List<IBindingDeploymentTargetItem> { new MockBindingDeploymentTargetItem { Id = "1", Name = "Test" } });
+                target.Setup(t => t.GetBindings(It.IsAny<string>())).ReturnsAsync(new List<BindingInfo>
+                {
+                    new BindingInfo { SiteId = "1", SiteName = "Test", Host = "test.com", IP = "*", Port = 443, Protocol = "https", IsSNIEnabled = true, CertificateHash = "ABC123" }
+                });
+                target.Setup(t => t.UpdateBinding(It.IsAny<BindingInfo>())).ReturnsAsync(new ActionStep { HasError = false });
+
+                var managedCertificate = new ManagedCertificate
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    RequestConfig = new CertRequestConfig { PrimaryDomain = "test.com", DeploymentSiteOption = DeploymentOption.Auto }
+                };
+
+                var results = await new BindingDeploymentManager().StoreAndDeploy(
+                    target.Object,
+                    managedCertificate,
+                    pfxPath,
+                    pfxPwd: "",
+                    isPreviewOnly: false,
+                    CertificateManager.DEFAULT_STORE_NAME,
+                    allowMerkleTreeBindingDeployment: true);
+
+                Assert.HasCount(2, results);
+                Assert.AreEqual("Certificate Stored", results[0].Title);
+                Assert.AreEqual("Deployment.UpdateBinding", results[1].Category);
+                Assert.IsFalse(results[1].HasError);
+
+                target.Verify(t => t.UpdateBinding(It.IsAny<BindingInfo>()), Times.Once);
+            }
+            finally
+            {
+                using var cert = CertificateManager.LoadCertificateWithoutKey(pfxPath, "");
+                CertificateManager.RemoveCertificate(cert, CertificateManager.DEFAULT_STORE_NAME);
+                File.Delete(pfxPath);
+            }
+        }
     }
 }

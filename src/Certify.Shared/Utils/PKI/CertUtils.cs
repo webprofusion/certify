@@ -71,25 +71,11 @@ namespace Certify.Shared.Core.Utils.PKI
             X509Chain builtChain = null;
             try
             {
-#if NET9_0_OR_GREATER
-                try
-                {
-                    cert = X509CertificateLoader.LoadPkcs12(pfxData, pwd);
-                }
-                catch (CryptographicException)
-                {
-                    // try again using blank pwd
-                    cert = X509CertificateLoader.LoadPkcs12(pfxData, "");
-                }
-#else
-                cert = new X509Certificate2(pfxData, pwd);
-#endif
-
                 using var writer = new StringWriter();
                 var certParser = new X509CertificateParser();
                 var pemWriter = new PemWriter(writer);
 
-                //output in order of private key, primary cert, intermediates, root
+                // output in order of private key, primary cert, intermediates, root
 
                 if (flags.HasFlag(ExportFlags.PrivateKey))
                 {
@@ -100,19 +86,48 @@ namespace Certify.Shared.Core.Utils.PKI
                 // Try to get certificates from the original PFX chain first
                 var originalCerts = GetCertificatesFromPfx(pfxData, pwd);
 
-                if (!strictExport)
-                {
-                    // Always build the system chain as we may need it for missing components
-                    builtChain = new X509Chain();
+                var needsBuiltChain = !strictExport && (
+                    flags.HasFlag(ExportFlags.IntermediateCertificates)
+                    || flags.HasFlag(ExportFlags.RootCertificate)
+                    || (flags.HasFlag(ExportFlags.EndEntityCertificate) && (originalCerts == null || originalCerts.Count == 0)));
 
+                if (needsBuiltChain)
+                {
+                    // Build the system chain when we may need it for missing components; prefer loading the leaf public cert without importing the private key
                     try
                     {
+                        if (originalCerts != null && originalCerts.Count > 0)
+                        {
+#if NET9_0_OR_GREATER
+                            cert = X509CertificateLoader.LoadCertificate(originalCerts[0].GetEncoded());
+#else
+                            cert = new X509Certificate2(originalCerts[0].GetEncoded());
+#endif
+                        }
+                        else
+                        {
+#if NET9_0_OR_GREATER
+                            try
+                            {
+                                cert = X509CertificateLoader.LoadPkcs12(pfxData, pwd, X509KeyStorageFlags.EphemeralKeySet);
+                            }
+                            catch (CryptographicException)
+                            {
+                                // try again using blank pwd
+                                cert = X509CertificateLoader.LoadPkcs12(pfxData, "", X509KeyStorageFlags.EphemeralKeySet);
+                            }
+#else
+                            cert = new X509Certificate2(pfxData, pwd);
+#endif
+                        }
+
+                        builtChain = new X509Chain();
                         builtChain.Build(cert);
                     }
                     catch (CryptographicException)
                     {
-                        // Windows cannot build a chain for a signature algorithm it does not know (e.g. Merkle Tree Certificates), export what the PFX holds
-                        builtChain.Dispose();
+                        // OS cannot load the cert or build a chain (e.g. Merkle Tree Certificates or unsupported key algorithms), export what the PFX holds
+                        builtChain?.Dispose();
                         builtChain = null;
                     }
                 }
@@ -171,7 +186,7 @@ namespace Certify.Shared.Core.Utils.PKI
                 var certificates = new System.Collections.Generic.List<Org.BouncyCastle.X509.X509Certificate>();
 
                 var pkcsStore = new Pkcs12StoreBuilder().Build();
-                pkcsStore.Load(new MemoryStream(pfxData), pwd.ToCharArray());
+                pkcsStore.Load(new MemoryStream(pfxData), (pwd ?? "").ToCharArray());
 
                 // Find the end entity certificate (the one with a private key)
                 var keyAlias = pkcsStore.Aliases

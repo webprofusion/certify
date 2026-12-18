@@ -200,6 +200,11 @@ namespace Certify.Management
         /// </summary>
         public bool StoreCertificateIntermediates { get; set; }
 
+        /// <summary>
+        /// If true, allows automatic binding deployment (e.g. IIS) for Merkle Tree Certificates. Disabled by default until Windows/IIS supports them.
+        /// </summary>
+        public bool EnableMerkleTreeBindingDeployment { get; set; }
+
         public bool EnableIssuerCache { get; set; }
 
         /// <summary>
@@ -294,6 +299,7 @@ namespace Certify.Management
             CoreAppSettings.Current.DefaultACMERetryInterval = prefs.DefaultACMERetryInterval;
 
             CoreAppSettings.Current.StoreCertificateIntermediates = prefs.StoreCertificateIntermediates;
+            CoreAppSettings.Current.EnableMerkleTreeBindingDeployment = prefs.EnableMerkleTreeBindingDeployment;
 
             CoreAppSettings.Current.DisableARIChecks = prefs.DisableARIChecks;
 
@@ -355,6 +361,7 @@ namespace Certify.Management
                 StrictAcmeOrderIdentifiers = CoreAppSettings.Current.StrictAcmeOrderIdentifiers,
                 DefaultACMERetryInterval = CoreAppSettings.Current.DefaultACMERetryInterval,
                 StoreCertificateIntermediates = CoreAppSettings.Current.StoreCertificateIntermediates,
+                EnableMerkleTreeBindingDeployment = CoreAppSettings.Current.EnableMerkleTreeBindingDeployment,
                 CertificateManagers = CoreAppSettings.Current.CertificateManagers,
                 MaintenanceWindows = CoreAppSettings.Current.MaintenanceWindows,
                 DefaultMaintenanceWindowId = CoreAppSettings.Current.DefaultMaintenanceWindowId,
@@ -394,6 +401,7 @@ namespace Certify.Management
             prefs.RenewalIntervalDays = update.RenewalIntervalDays;
             prefs.RenewalIntervalMode = update.RenewalIntervalMode;
             prefs.StoreCertificateIntermediates = update.StoreCertificateIntermediates;
+            prefs.EnableMerkleTreeBindingDeployment = update.EnableMerkleTreeBindingDeployment;
             prefs.UseModernPFXAlgs = update.UseModernPFXAlgs;
             prefs.WindowsKeyStorageProvider = update.WindowsKeyStorageProvider;
 

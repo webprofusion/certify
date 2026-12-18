@@ -1557,7 +1557,8 @@ namespace Certify.Management
                             CoreAppSettings.Current.DefaultCertificateStore,
                             CoreAppSettings.Current.StoreCertificateIntermediates,
                             CoreAppSettings.Current.WindowsKeyStorageProvider,
-                            log
+                            log,
+                            allowMerkleTreeBindingDeployment: CoreAppSettings.Current.EnableMerkleTreeBindingDeployment
                         );
 
                     log?.Debug("Performing post request cleanup as required");
@@ -2100,7 +2101,8 @@ namespace Certify.Management
                     CoreAppSettings.Current.DefaultCertificateStore,
                     CoreAppSettings.Current.StoreCertificateIntermediates,
                     CoreAppSettings.Current.WindowsKeyStorageProvider,
-                    log
+                    log,
+                    allowMerkleTreeBindingDeployment: CoreAppSettings.Current.EnableMerkleTreeBindingDeployment
                 );
 
             result.Actions = actions;

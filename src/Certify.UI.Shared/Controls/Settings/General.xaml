@@ -289,6 +289,11 @@
                                             Margin="0,4,0,0"
                                             Content="Ensure Storage of Certificate Intermediates in Windows CA store"
                                             IsChecked="{Binding Prefs.StoreCertificateIntermediates}" />
+                                        <CheckBox
+                                            x:Name="EnableMerkleTreeBindingDeployment"
+                                            Margin="0,4,0,0"
+                                            Content="Enable IIS Binding Deployment for Merkle Tree Certificates"
+                                            IsChecked="{Binding Prefs.EnableMerkleTreeBindingDeployment}" />
 
 
                                     </StackPanel>
