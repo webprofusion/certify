@@ -364,8 +364,8 @@ namespace Certify.Management
                 var downloadVerified = false;
                 if (File.Exists(setupFile))
                 {
-                    // file already downloaded, see if it's already valid
-                    if (VerifyUpdateFile(setupFile, result.Message.SHA256, throwOnDeviation: true))
+                    // file already downloaded, see if it's already valid (an older build with the same version name is replaced below)
+                    if (VerifyUpdateFile(setupFile, result.Message.SHA256, throwOnDeviation: false))
                     {
                         downloadVerified = true;
                     }
