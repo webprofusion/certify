@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Certify.Management;
 using Certify.Models;
@@ -288,24 +291,50 @@ namespace Certify.Core.Management.Challenges
             return credentials;
         }
 
-        private static string RedactCredentialValues(string message, Dictionary<string, string> credentials)
+        /// <summary>
+        /// Hide credential values in provider output, also in the escaped and encoded forms a script may log them in
+        /// (PowerShell quoting, JSON, URL encoding). Done in one pass, longest first, so a credential containing another is fully hidden.
+        /// </summary>
+        public static string RedactCredentialValues(string message, Dictionary<string, string> credentials)
         {
             if (string.IsNullOrWhiteSpace(message) || credentials == null || credentials.Count == 0)
             {
                 return message ?? string.Empty;
             }
 
-            var redacted = message;
+            var forms = credentials.Values
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .SelectMany(GetCredentialValueForms)
+                .Distinct()
+                .OrderByDescending(f => f.Length)
+                .Select(Regex.Escape)
+                .ToList();
 
-            foreach (var credential in credentials)
+            if (forms.Count == 0)
             {
-                if (!string.IsNullOrWhiteSpace(credential.Value))
-                {
-                    redacted = redacted.Replace(credential.Value, "[redacted]");
-                }
+                return message;
             }
 
-            return redacted;
+            return Regex.Replace(message, string.Join("|", forms), "[redacted]");
+        }
+
+        private static IEnumerable<string> GetCredentialValueForms(string value)
+        {
+            yield return value;
+
+            // single quoted PowerShell string, as in the script generated for Posh-ACME
+            yield return value.Replace("'", "''");
+
+            // JSON string content, as in a logged request body
+            var json = JsonConvert.ToString(value);
+            yield return json.Substring(1, json.Length - 2);
+
+            // URL encoded, as in a logged query string or form body
+            yield return Uri.EscapeDataString(value);
+
+            var formEncoded = WebUtility.UrlEncode(value);
+            yield return formEncoded;
+            yield return Regex.Replace(formEncoded, "%[0-9A-F]{2}", m => m.Value.ToLowerInvariant());
         }
 
         private DnsChallengeHelperResult CreateSafeFailureResult(string failureMsg, Dictionary<string, string> credentials)
