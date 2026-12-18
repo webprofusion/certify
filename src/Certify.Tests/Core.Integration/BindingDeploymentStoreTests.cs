@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using Certify.Core.Management;
 using Certify.Management;
 using Certify.Models;
+using Certify.Models.Providers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace Certify.Core.Tests
 {
@@ -631,6 +633,45 @@ namespace Certify.Core.Tests
             Assert.AreEqual("Deployment.UpdateBinding", results[2].Category);
             Assert.Contains("Update ftp binding |  | **127.0.0.1:21:ftp.test.com**", results[2].Description, $"Unexpected description: '{results[2].Description}'");
             Assert.AreEqual("Install Certificate For Binding", results[2].Title);
+        }
+
+        [TestMethod, Description("A Merkle Tree Certificate is stored, but existing bindings keep their current certificate")]
+        public async Task MerkleTreeCertificateDoesNotUpdateBindings()
+        {
+            var pfxPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.pfx");
+            File.WriteAllBytes(pfxPath, MerkleTreeTestCertificate.CreatePfx("test.com", ""));
+
+            try
+            {
+                var target = new Mock<IBindingDeploymentTarget>();
+                target.Setup(t => t.GetAllTargetItems()).ReturnsAsync(new List<IBindingDeploymentTargetItem> { new MockBindingDeploymentTargetItem { Id = "1", Name = "Test" } });
+                target.Setup(t => t.GetBindings(It.IsAny<string>())).ReturnsAsync(new List<BindingInfo>
+                {
+                    new BindingInfo { SiteId = "1", SiteName = "Test", Host = "test.com", IP = "*", Port = 443, Protocol = "https", IsSNIEnabled = true, CertificateHash = "ABC123" }
+                });
+
+                var managedCertificate = new ManagedCertificate
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    RequestConfig = new CertRequestConfig { PrimaryDomain = "test.com", DeploymentSiteOption = DeploymentOption.Auto }
+                };
+
+                var results = await new BindingDeploymentManager().StoreAndDeploy(target.Object, managedCertificate, pfxPath, pfxPwd: "", false, CertificateManager.DEFAULT_STORE_NAME);
+
+                Assert.HasCount(2, results);
+                Assert.AreEqual("Certificate Stored", results[0].Title);
+                Assert.AreEqual("Deployment.Unsupported", results[1].Category);
+                Assert.IsTrue(results[1].HasError);
+
+                target.Verify(t => t.AddBinding(It.IsAny<BindingInfo>()), Times.Never);
+                target.Verify(t => t.UpdateBinding(It.IsAny<BindingInfo>()), Times.Never);
+            }
+            finally
+            {
+                using var cert = CertificateManager.LoadCertificateWithoutKey(pfxPath, "");
+                CertificateManager.RemoveCertificate(cert, CertificateManager.DEFAULT_STORE_NAME);
+                File.Delete(pfxPath);
+            }
         }
     }
 }

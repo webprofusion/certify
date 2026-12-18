@@ -29,6 +29,15 @@ namespace Certify.Shared.Core.Utils.PKI
     {
         private const int EncryptedKeyIterationCount = 100_000;
 
+        // id-alg-mtcProof, draft-ietf-plants-merkle-tree-certs
+        private const string MerkleTreeProofOid = "1.3.6.1.5.5.7.6.67";
+
+        /// <summary>
+        /// Returns true for a Merkle Tree Certificate, which has an inclusion proof in place of a CA signature. Windows
+        /// cannot verify these, so services which use the Windows TLS stack (e.g. IIS) cannot serve them usefully.
+        /// </summary>
+        public static bool IsMerkleTreeCertificate(X509Certificate2 cert) => cert?.SignatureAlgorithm?.Value == MerkleTreeProofOid;
+
         public static string CertDerToPem(byte[] der)
         {
             using var writer = new StringWriter();

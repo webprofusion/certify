@@ -408,5 +408,16 @@ namespace Certify.Tests.Core.Unit.Tests
             var certCount = CountPemCertificates(pem);
             Assert.IsGreaterThanOrEqualTo(1, certCount, "Should contain at least the end entity certificate");
         }
+
+        [TestMethod, Description("Merkle Tree Certificates are identified by their signature algorithm")]
+        public void TestIsMerkleTreeCertificate()
+        {
+            using var merkleTreeCert = X509CertificateLoader.LoadPkcs12(Certify.Core.Tests.MerkleTreeTestCertificate.CreatePfx("mtc.example.com", TEST_PASSWORD), TEST_PASSWORD, X509KeyStorageFlags.EphemeralKeySet);
+            using var standardCert = X509CertificateLoader.LoadPkcs12FromFile("Assets/dummycert.pfx", TEST_PASSWORD, X509KeyStorageFlags.EphemeralKeySet);
+
+            Assert.IsTrue(CertUtils.IsMerkleTreeCertificate(merkleTreeCert));
+            Assert.IsFalse(CertUtils.IsMerkleTreeCertificate(standardCert));
+            Assert.IsFalse(CertUtils.IsMerkleTreeCertificate(null));
+        }
     }
 }

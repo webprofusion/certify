@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Certify.Management;
 using Certify.Models;
 using Certify.Models.Providers;
+using Certify.Shared.Core.Utils.PKI;
 
 namespace Certify.Core.Management
 {
@@ -72,6 +73,7 @@ namespace Certify.Core.Management
 
             var hasStoredCert = false;
             byte[] certHash = null;
+            var isMerkleTreeCertificate = false;
 
             // unless user has opted not to store cert, store it now
             if (requestConfig.DeploymentSiteOption != DeploymentOption.NoDeployment)
@@ -85,6 +87,7 @@ namespace Certify.Core.Management
                         {
                             hasStoredCert = true;
                             certHash = storedCert.GetCertHash();
+                            isMerkleTreeCertificate = CertUtils.IsMerkleTreeCertificate(storedCert);
 
                             // TODO: move setting friendly name to cert request manager
                             managedCertificate.CertificateFriendlyName = storedCert.FriendlyName;
@@ -145,9 +148,23 @@ namespace Certify.Core.Management
                         .ToList();
 
                     // depending on our deployment mode we decide which sites/bindings to update:
-                    var deployments = await DeployToAllTargetBindings(deploymentTarget, managedCertificate, requestConfig, certStoreName, certHash, dnsHosts, isPreviewOnly);
+                    // Merkle Tree Certificates can't be used by the binding targets (e.g. IIS), so bindings are matched but left as they are
+                    var deployments = await DeployToAllTargetBindings(deploymentTarget, managedCertificate, requestConfig, certStoreName, certHash, dnsHosts, isPreviewOnly || isMerkleTreeCertificate);
 
-                    actions.AddRange(deployments);
+                    if (isMerkleTreeCertificate && deployments.Any())
+                    {
+                        actions.Add(new ActionStep
+                        {
+                            HasError = true,
+                            Title = "Bindings Not Updated",
+                            Category = "Deployment.Unsupported",
+                            Description = $"{deployments.Count} matching binding(s) not updated: Windows does not currently support Merkle Tree Certificates, so clients would be unable to connect. Set the deployment mode to Certificate Store Only or No Deployment, and use a deployment task for a server which supports them."
+                        });
+                    }
+                    else
+                    {
+                        actions.AddRange(deployments);
+                    }
                 }
             }
             else

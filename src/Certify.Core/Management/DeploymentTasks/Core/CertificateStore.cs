@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Certify.Management;
 using Certify.Models;
 using Certify.Models.Config;
+using Certify.Shared.Core.Utils.PKI;
 
 namespace Certify.Providers.DeploymentTasks.Core
 {
@@ -92,6 +93,11 @@ namespace Certify.Providers.DeploymentTasks.Core
 
                 if (storedCert != null)
                 {
+                    if (CertUtils.IsMerkleTreeCertificate(storedCert))
+                    {
+                        execParams.Log?.Warning("Certificate Store: this is a Merkle Tree Certificate, which Windows services such as IIS and Remote Desktop cannot currently use.");
+                    }
+
                     results.Add(new ActionResult("Certificate stored OK", true));
                 }
             }
