@@ -24,10 +24,12 @@ namespace Certify.Providers.DNS.SimpleDNSPlus
 
     internal class DnsRecordSimpleDNSPlus
     {
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public string Data { get; set; }
         public string Type { get; set; }
         public string Name { get; set; }
-        public int TTL { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public int? TTL { get; set; }
         public bool Remove { get; set; }
     }
 
@@ -199,14 +201,15 @@ namespace Certify.Providers.DNS.SimpleDNSPlus
             var rootDomain = domainInfo.RootDomain;
             var subdomainRecord = NormaliseRecordName(domainInfo, requestreq.RecordName);
 
-            // Send PATCH request with Remove flag set to try for our TXT record
+            // Send PATCH request with Remove flag set to true for our TXT record
 
             var request = CreateRequest(new HttpMethod("PATCH"), string.Format(_createRecordUri, rootDomain));
 
-            var rec = new
+            var rec = new DnsRecordSimpleDNSPlus
             {
                 Type = "TXT",
                 Name = subdomainRecord + "." + rootDomain,
+                Data = string.IsNullOrWhiteSpace(requestreq.RecordValue) ? null : requestreq.RecordValue,
                 Remove = true
             };
 

@@ -48,6 +48,7 @@
         <ProjectReference Include="..\..\Certify.Server\Certify.Server.Hub.Cli\Certify.Server.Hub.Cli.csproj" Aliases="hubcli" />
        
         <ProjectReference Include="..\..\Certify.Providers\ACME\Anvil\Certify.Providers.ACME.Anvil.csproj" />
+        <ProjectReference Include="..\..\Certify.Providers\DNS\SimpleDNSPlus\Plugin.DNS.SimpleDNSPlus.csproj" />
         <ProjectReference Include="..\..\Certify.Shared\Certify.Shared.Core.csproj" />
         <ProjectReference Include="..\..\Certify.SourceGenerators\Certify.SourceGenerators.csproj" />
         <ProjectReference Include="..\..\Certify.Locales\Certify.Locales.csproj" />
