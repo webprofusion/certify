@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Certify.Core.Management.Challenges.DNS;
+using Certify.Models.Config;
 using Certify.Models.Providers;
 using Certify.Providers.DNS.SimpleDNSPlus;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -305,6 +308,135 @@ namespace Certify.Tests.Core.Unit.Tests
 
             Assert.IsFalse(result.IsSuccess);
             StringAssert.Contains(result.Message, "NotFound");
+        }
+
+        [TestMethod, Description("Legacy built-in SimpleDNSPlus provider is marked deprecated in favour of Posh-ACME")]
+        public void BuiltInProvider_IsMarkedDeprecated()
+        {
+            var def = DnsProviderSimpleDNSPlus.Definition;
+            Assert.AreEqual("DNS01.API.SimpleDNSPlus", def.Id);
+            StringAssert.Contains(def.Title, "Deprecated");
+            StringAssert.Contains(def.Description, "DNS01.API.PoshACME.SimpleDNSPlus");
+        }
+
+        [TestMethod, Description("Posh-ACME SimpleDNSPlus provider definition exposes expected parameters and config")]
+        public void PoshAcmeProvider_DefinitionHasExpectedParametersAndConfig()
+        {
+            var def = DnsProviderPoshACME.ExtendedProviders.SingleOrDefault(p => p.Id == "DNS01.API.PoshACME.SimpleDNSPlus");
+            Assert.IsNotNull(def);
+            Assert.AreEqual("SimpleDNSPlus DNS API (using Posh-ACME)", def.Title);
+            Assert.AreEqual("https://poshac.me/docs/latest/Plugins/SimpleDNSPlus/", def.HelpUrl);
+            Assert.AreEqual(ChallengeHandlerType.POWERSHELL, def.HandlerType);
+            Assert.AreEqual("Provider=Certify.Providers.DNS.PoshACME;Script=SimpleDNSPlus;Credential=SdnsCred,SdnsUsername,SdnsPassword;", def.Config);
+
+            var apiRoot = def.ProviderParameters.Single(p => p.Key == "SdnsApiRoot");
+            Assert.IsTrue(apiRoot.IsRequired);
+            Assert.IsFalse(apiRoot.IsCredential);
+
+            var user = def.ProviderParameters.Single(p => p.Key == "SdnsUsername");
+            Assert.IsFalse(user.IsRequired);
+            Assert.IsTrue(user.IsCredential);
+
+            var pass = def.ProviderParameters.Single(p => p.Key == "SdnsPassword");
+            Assert.IsFalse(pass.IsRequired);
+            Assert.IsTrue(pass.IsCredential);
+            Assert.IsTrue(pass.IsPassword);
+
+            var ignoreCert = def.ProviderParameters.Single(p => p.Key == "SdnsIgnoreCert");
+            Assert.IsFalse(ignoreCert.IsRequired);
+            Assert.IsFalse(ignoreCert.IsCredential);
+            Assert.AreEqual(OptionType.Boolean, ignoreCert.Type);
+            Assert.AreEqual("false", ignoreCert.Value);
+
+            var plugin = new DnsProviderPoshACME.PoshACMEDnsProviderProvider();
+            var instance = plugin.GetProvider(typeof(IDnsProvider), "DNS01.API.PoshACME.SimpleDNSPlus") as DnsProviderPoshACME;
+            Assert.IsNotNull(instance);
+            Assert.AreEqual("DNS01.API.PoshACME.SimpleDNSPlus", instance.DelegateProviderDefinition?.Id);
+            Assert.AreEqual("SimpleDNSPlus DNS API (using Posh-ACME)", ((IDnsProvider)instance).ProviderTitle);
+        }
+
+        [TestMethod, Description("Posh-ACME SimpleDNSPlus passes SdnsApiRoot, SdnsCred, and SdnsIgnoreCert to Add-DnsTxt and Remove-DnsTxt")]
+        public async Task PoshAcmeProvider_InvokesPluginWithExpectedParameters()
+        {
+            var tempRoot = Path.Combine(Path.GetTempPath(), "certify-sdns-poshacme-" + Guid.NewGuid().ToString("N"));
+            var pluginsDir = Path.Combine(tempRoot, "Plugins");
+            var logPath = Path.Combine(tempRoot, "calls.txt");
+            Directory.CreateDirectory(pluginsDir);
+
+            try
+            {
+                await File.WriteAllTextAsync(Path.Combine(tempRoot, "Posh-ACME-Wrapper.ps1"), "# stub wrapper\r\n");
+                var stubPlugin = $@"
+function Add-DnsTxt {{
+    param(
+        [Parameter(Mandatory,Position=0)][string]$RecordName,
+        [Parameter(Mandatory,Position=1)][string]$TxtValue,
+        [Parameter(Mandatory)][string]$SdnsApiRoot,
+        [pscredential]$SdnsCred,
+        [switch]$SdnsIgnoreCert,
+        [Parameter(ValueFromRemainingArguments)]$ExtraParams
+    )
+    $u = if ($SdnsCred) {{ $SdnsCred.UserName }} else {{ '' }}
+    $p = if ($SdnsCred) {{ $SdnsCred.GetNetworkCredential().Password }} else {{ '' }}
+    Add-Content -Path '{logPath.Replace("'", "''")}' -Value ""ADD|$RecordName|$TxtValue|$SdnsApiRoot|$u|$p|$($SdnsIgnoreCert.IsPresent)""
+}}
+function Remove-DnsTxt {{
+    param(
+        [Parameter(Mandatory,Position=0)][string]$RecordName,
+        [Parameter(Mandatory,Position=1)][string]$TxtValue,
+        [Parameter(Mandatory)][string]$SdnsApiRoot,
+        [pscredential]$SdnsCred,
+        [switch]$SdnsIgnoreCert,
+        [Parameter(ValueFromRemainingArguments)]$ExtraParams
+    )
+    $u = if ($SdnsCred) {{ $SdnsCred.UserName }} else {{ '' }}
+    $p = if ($SdnsCred) {{ $SdnsCred.GetNetworkCredential().Password }} else {{ '' }}
+    Add-Content -Path '{logPath.Replace("'", "''")}' -Value ""REMOVE|$RecordName|$TxtValue|$SdnsApiRoot|$u|$p|$($SdnsIgnoreCert.IsPresent)""
+}}
+function Save-DnsTxt {{
+    param([Parameter(ValueFromRemainingArguments)]$ExtraParams)
+}}
+";
+                await File.WriteAllTextAsync(Path.Combine(pluginsDir, "SimpleDNSPlus.ps1"), stubPlugin);
+
+                var def = DnsProviderPoshACME.ExtendedProviders.Single(p => p.Id == "DNS01.API.PoshACME.SimpleDNSPlus");
+
+                // Authenticated call with IgnoreCert enabled
+                IDnsProvider authProvider = new DnsProviderPoshACME(tempRoot, "Unrestricted", false) { DelegateProviderDefinition = def };
+                await authProvider.InitProvider(
+                    new Dictionary<string, string> { ["SdnsUsername"] = "admin", ["SdnsPassword"] = "s3cr'et" },
+                    new Dictionary<string, string> { ["SdnsApiRoot"] = "https://dns.example.local:8053/v2", ["SdnsIgnoreCert"] = "true" },
+                    null);
+
+                var addResult = await authProvider.CreateRecord(new DnsRecord { RecordName = "_acme-challenge.example.com", RecordValue = "tok1" });
+                Assert.IsTrue(addResult.IsSuccess, addResult.Message);
+
+                var delResult = await authProvider.DeleteRecord(new DnsRecord { RecordName = "_acme-challenge.example.com", RecordValue = "tok1" });
+                Assert.IsTrue(delResult.IsSuccess, delResult.Message);
+
+                // Anonymous call (blank username/password) with default IgnoreCert=false
+                IDnsProvider anonProvider = new DnsProviderPoshACME(tempRoot, "Unrestricted", false) { DelegateProviderDefinition = def };
+                await anonProvider.InitProvider(
+                    new Dictionary<string, string> { ["SdnsUsername"] = "", ["SdnsPassword"] = "" },
+                    new Dictionary<string, string> { ["SdnsApiRoot"] = "http://dns.example.local:8053/v2" },
+                    null);
+
+                var anonAddResult = await anonProvider.CreateRecord(new DnsRecord { RecordName = "_acme-challenge.example.com", RecordValue = "tok2" });
+                Assert.IsTrue(anonAddResult.IsSuccess, anonAddResult.Message);
+
+                var lines = await File.ReadAllLinesAsync(logPath);
+                Assert.AreEqual(3, lines.Length);
+                Assert.AreEqual("ADD|_acme-challenge.example.com|tok1|https://dns.example.local:8053/v2|admin|s3cr'et|True", lines[0]);
+                Assert.AreEqual("REMOVE|_acme-challenge.example.com|tok1|https://dns.example.local:8053/v2|admin|s3cr'et|True", lines[1]);
+                Assert.AreEqual("ADD|_acme-challenge.example.com|tok2|http://dns.example.local:8053/v2|||False", lines[2]);
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, recursive: true);
+                }
+            }
         }
     }
 }

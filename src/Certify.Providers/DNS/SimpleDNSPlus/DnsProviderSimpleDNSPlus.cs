@@ -74,9 +74,9 @@ namespace Certify.Providers.DNS.SimpleDNSPlus
                 return new ChallengeProviderDefinition
                 {
                     Id = "DNS01.API.SimpleDNSPlus",
-                    Title = "SimpleDNSPlus DNS API",
-                    Description = "Validates via SimpleDNSPlus DNS APIs (use /v2/ endpoint) using basic authentication credentials",
-                    HelpUrl = "https://simpledns.com/swagger-ui/",
+                    Title = "SimpleDNSPlus DNS API (Deprecated - Use SimpleDNSPlus via Posh-ACME)",
+                    Description = "Legacy internal SimpleDNSPlus DNS API provider. Deprecated in favor of DNS01.API.PoshACME.SimpleDNSPlus.",
+                    HelpUrl = "https://poshac.me/docs/latest/Plugins/SimpleDNSPlus/",
                     PropagationDelaySeconds = 120,
                     ProviderParameters = new List<ProviderParameter>{
                         new ProviderParameter{ Key="authserver", Name="API Host", IsRequired=true,Description="e.g. https://192.168.1.32:8053 or http://myserver:8053" },

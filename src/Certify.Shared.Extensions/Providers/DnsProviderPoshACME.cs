@@ -71,6 +71,7 @@ namespace Certify.Core.Management.Challenges.DNS
             [Rackspace](https://poshac.me/docs/latest/Plugins/Rackspace),
             [RFC2136](https://poshac.me/docs/latest/Plugins/RFC2136),
             [Selectel](https://poshac.me/docs/latest/Plugins/Selectel),
+            [SimpleDNSPlus](https://poshac.me/docs/latest/Plugins/SimpleDNSPlus),
             [Simply](https://poshac.me/docs/latest/Plugins/Simply),
             [Spaceship](https://poshac.me/docs/latest/Plugins/Spaceship),
             [Technitium](https://poshac.me/docs/latest/Plugins/Technitium),
@@ -1243,6 +1244,28 @@ namespace Certify.Core.Management.Challenges.DNS
                 ],
                 ChallengeType = Models.SupportedChallengeTypes.CHALLENGE_TYPE_DNS,
                 Config = "Provider=Certify.Providers.DNS.PoshACME;Script=Selectel",
+                HandlerType = ChallengeHandlerType.POWERSHELL,
+                IsTestModeSupported = false,
+
+            },
+            new ChallengeProviderDefinition
+            {
+                Id = "DNS01.API.PoshACME.SimpleDNSPlus",
+                Title = "SimpleDNSPlus DNS API (using Posh-ACME)",
+                Description = "Validates via Simple DNS Plus HTTP API (v2). Leave credentials blank for anonymous access.",
+                HelpUrl = "https://poshac.me/docs/latest/Plugins/SimpleDNSPlus/",
+                PropagationDelaySeconds = DefaultPropagationDelay,
+                ProviderParameters =
+                [
+                    // SdnsCred is a PS Credential constructed from SdnsUsername and SdnsPassword
+                    new() { Key = "SdnsApiRoot", Name = "API Root URL", IsRequired = true, IsCredential = false, Description = "e.g. https://dns.example.com:8053/v2 or http://dns.example.com:8053/v2" },
+                    new() { Key = "SdnsUsername", Name = "Username", IsRequired = false, IsCredential = true, Description = "Optional. Leave blank for anonymous API access." },
+                    new() { Key = "SdnsPassword", Name = "Password", IsRequired = false, IsCredential = true, IsPassword = true },
+                    new() { Key = "SdnsIgnoreCert", Name = "Ignore Certificate Errors", IsRequired = false, Value = "false", Type = OptionType.Boolean, IsCredential = false, Description = "Enable if the Simple DNS Plus server uses a self-signed TLS certificate." },
+                    _defaultPropagationDelayParam
+                ],
+                ChallengeType = Models.SupportedChallengeTypes.CHALLENGE_TYPE_DNS,
+                Config = "Provider=Certify.Providers.DNS.PoshACME;Script=SimpleDNSPlus;Credential=SdnsCred,SdnsUsername,SdnsPassword;",
                 HandlerType = ChallengeHandlerType.POWERSHELL,
                 IsTestModeSupported = false,
 
