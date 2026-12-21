@@ -114,6 +114,12 @@ namespace Certify.Server.Hub.Api.Services.Activity
                         json TEXT NOT NULL,
                         PRIMARY KEY (instance_id, ts)
                     );
+
+                    CREATE TABLE IF NOT EXISTS attention_snooze (
+                        snooze_key TEXT NOT NULL PRIMARY KEY,
+                        until INTEGER NOT NULL,
+                        json TEXT NOT NULL
+                    );
                     """);
 
                 await ExecuteAsync(connection, $"PRAGMA user_version={SchemaVersion};");
@@ -549,6 +555,72 @@ namespace Certify.Server.Hub.Api.Services.Activity
         }
 
         /// <summary>
+        /// The attention snoozes which have not yet ended, keyed by attention item key
+        /// </summary>
+        public async Task<Dictionary<string, AttentionSnooze>> GetAttentionSnoozesAsync(DateTimeOffset now)
+        {
+            await InitAsync();
+
+            await using var connection = await OpenAsync();
+            await using var cmd = connection.CreateCommand();
+
+            cmd.CommandText = "SELECT json FROM attention_snooze WHERE until > $now;";
+            cmd.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+
+            return (await ReadJsonAsync<AttentionSnooze>(cmd)).ToDictionary(s => s.Key, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Snooze an attention item, replacing any snooze it already has
+        /// </summary>
+        public async Task SetAttentionSnoozeAsync(AttentionSnooze snooze)
+        {
+            await InitAsync();
+            await _writeLock.WaitAsync();
+
+            try
+            {
+                await using var connection = await OpenAsync();
+                await using var cmd = connection.CreateCommand();
+
+                cmd.CommandText = "INSERT OR REPLACE INTO attention_snooze (snooze_key, until, json) VALUES ($key, $until, $json);";
+                cmd.Parameters.AddWithValue("$key", snooze.Key);
+                cmd.Parameters.AddWithValue("$until", snooze.Until.ToUnixTimeMilliseconds());
+                cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(snooze, JsonOptions.DefaultJsonSerializerOptions));
+
+                await cmd.ExecuteNonQueryAsync();
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// End an attention item's snooze. Returns false when it had none.
+        /// </summary>
+        public async Task<bool> RemoveAttentionSnoozeAsync(string key)
+        {
+            await InitAsync();
+            await _writeLock.WaitAsync();
+
+            try
+            {
+                await using var connection = await OpenAsync();
+                await using var cmd = connection.CreateCommand();
+
+                cmd.CommandText = "DELETE FROM attention_snooze WHERE snooze_key = $key;";
+                cmd.Parameters.AddWithValue("$key", key);
+
+                return await cmd.ExecuteNonQueryAsync() > 0;
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
+        }
+
+        /// <summary>
         /// Remove everything recorded before the given time. Returns the number of records removed.
         /// </summary>
         public async Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff)
@@ -565,6 +637,7 @@ namespace Certify.Server.Hub.Api.Services.Activity
                     DELETE FROM activity_event WHERE ts < $cutoff;
                     DELETE FROM request_run WHERE started < $cutoff;
                     DELETE FROM status_snapshot WHERE ts < $cutoff;
+                    DELETE FROM attention_snooze WHERE until < $cutoff;
                     """;
                 cmd.Parameters.AddWithValue("$cutoff", cutoff.ToUnixTimeMilliseconds());
 

@@ -423,6 +423,27 @@ namespace Certify.Core.Tests.Unit
             Assert.AreEqual(ActivityEventTypes.InstanceDisconnected, latest.Single(e => e.InstanceId == "a").EventType);
             Assert.AreEqual(ActivityEventTypes.InstanceConnected, latest.Single(e => e.InstanceId == "b").EventType);
         }
+
+        [TestMethod]
+        public async Task AttentionSnoozes_AreKeptUntilTheyEnd_AndCanBeReplacedOrEnded()
+        {
+            var now = DateTimeOffset.UtcNow;
+
+            await _store.SetAttentionSnoozeAsync(new AttentionSnooze { Key = "certificate.failing:i1:a", Until = now.AddDays(1), Severity = RequestState.Error, SnoozedBy = "admin" });
+            await _store.SetAttentionSnoozeAsync(new AttentionSnooze { Key = "instance.problem:i1:creds", Until = now.AddMinutes(-1), Severity = RequestState.Warning });
+
+            var snoozes = await _store.GetAttentionSnoozesAsync(now);
+
+            CollectionAssert.AreEquivalent(new[] { "certificate.failing:i1:a" }, snoozes.Keys.ToArray(), "a snooze which has ended is not returned");
+            Assert.AreEqual("admin", snoozes["certificate.failing:i1:a"].SnoozedBy);
+
+            await _store.SetAttentionSnoozeAsync(new AttentionSnooze { Key = "certificate.failing:i1:a", Until = now.AddDays(7), Severity = RequestState.Error });
+            Assert.AreEqual(now.AddDays(7).ToUnixTimeMilliseconds(), (await _store.GetAttentionSnoozesAsync(now))["certificate.failing:i1:a"].Until.ToUnixTimeMilliseconds());
+
+            Assert.IsTrue(await _store.RemoveAttentionSnoozeAsync("certificate.failing:i1:a"));
+            Assert.IsFalse(await _store.RemoveAttentionSnoozeAsync("certificate.failing:i1:a"));
+            Assert.AreEqual(0, (await _store.GetAttentionSnoozesAsync(now)).Count);
+        }
     }
 
     /// <summary>
@@ -590,6 +611,21 @@ namespace Certify.Core.Tests.Unit
 
             Assert.IsTrue(unfiltered.Permits(new ActivityRecordScope("fabrikam-server", null, ActivityCategory.Instance)));
             Assert.IsTrue(unfiltered.Permits(new ActivityRecordScope(null, null, ActivityCategory.Hub)));
+        }
+
+        [TestMethod]
+        public void Snooze_EndsWhenItsTimeIsUp_OrTheItemGetsWorse()
+        {
+            var snooze = new AttentionSnooze { Key = "k", Until = Now.AddDays(1), Severity = RequestState.Warning };
+
+            Assert.IsTrue(HubActivityService.SnoozeApplies(new AttentionItem { Severity = RequestState.Warning }, snooze, Now));
+            Assert.IsFalse(HubActivityService.SnoozeApplies(new AttentionItem { Severity = RequestState.Warning }, snooze, Now.AddDays(1)), "the snooze has ended");
+            Assert.IsFalse(HubActivityService.SnoozeApplies(new AttentionItem { Severity = RequestState.Paused }, snooze, Now), "waiting on a person is more severe than a warning");
+            Assert.IsFalse(HubActivityService.SnoozeApplies(new AttentionItem { Severity = RequestState.Error }, snooze, Now), "an error is more severe than a warning");
+
+            var errorSnooze = new AttentionSnooze { Key = "k", Until = Now.AddDays(1), Severity = RequestState.Error };
+
+            Assert.IsTrue(HubActivityService.SnoozeApplies(new AttentionItem { Severity = RequestState.Warning }, errorSnooze, Now), "an item getting better stays snoozed");
         }
 
         [TestMethod]

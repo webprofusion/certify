@@ -44,6 +44,23 @@ namespace Certify.Server.Hub.Api.Services
             => ActivityService.GetAttentionItemsAsync(filter, authContext);
 
         /// <summary>
+        /// Snooze an entry needing attention until a time, or end its snooze
+        /// </summary>
+        public async Task<Certify.Models.Config.ActionResult> SnoozeAttentionItem(AttentionSnoozeRequest request, AuthContext? authContext)
+        {
+            var actor = _activity != null ? await _activity.ResolveActorAsync(authContext) : null;
+
+            var (result, item) = await ActivityService.SetAttentionSnoozeAsync(request, authContext, actor);
+
+            if (result.IsSuccess && item != null && _activity != null)
+            {
+                await _activity.AttentionSnoozedAsync(item, actor);
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// Renewals planned over the coming days
         /// </summary>
         public Task<UpcomingRenewals> GetUpcomingRenewals(UpcomingRenewalsQuery query, AuthContext? authContext)

@@ -120,6 +120,12 @@ namespace Certify.Models.Hub
         /// rollback or source removal). The detail names the stage and its outcome
         /// </summary>
         public const string ItemMigration = "change.item.migration";
+
+        /// <summary>
+        /// A person snoozed an entry needing attention, or ended its snooze
+        /// </summary>
+        public const string AttentionSnoozed = "change.attention.snoozed";
+        public const string AttentionUnsnoozed = "change.attention.unsnoozed";
     }
 
     /// <summary>
@@ -522,6 +528,42 @@ namespace Certify.Models.Hub
         /// For a request waiting on a person, what they need to do
         /// </summary>
         public List<RequestUserAction>? UserActions { get; set; }
+
+        /// <summary>
+        /// Set while someone has snoozed this entry, so it is kept out of the list until then
+        /// </summary>
+        public AttentionSnooze? Snooze { get; set; }
+    }
+
+    /// <summary>
+    /// An attention entry put aside until a time, for everyone using the hub. It is shown again sooner if its severity
+    /// gets worse than when it was snoozed.
+    /// </summary>
+    public class AttentionSnooze
+    {
+        /// <summary>
+        /// The <see cref="AttentionItem.Key"/> snoozed
+        /// </summary>
+        public string Key { get; set; } = string.Empty;
+
+        public DateTimeOffset Until { get; set; }
+
+        /// <summary>
+        /// The entry's severity when it was snoozed
+        /// </summary>
+        public RequestState Severity { get; set; }
+
+        public DateTimeOffset Snoozed { get; set; }
+        public string? SnoozedBy { get; set; }
+    }
+
+    /// <summary>
+    /// Snooze an attention entry until a time, or end its snooze when no time is given
+    /// </summary>
+    public class AttentionSnoozeRequest
+    {
+        public string Key { get; set; } = string.Empty;
+        public DateTimeOffset? Until { get; set; }
     }
 
     /// <summary>

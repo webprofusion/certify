@@ -498,6 +498,29 @@ namespace Certify.Server.Hub.Api.Services.Activity
         }
 
         /// <summary>
+        /// A person snoozed an entry needing attention, or ended its snooze
+        /// </summary>
+        public Task AttentionSnoozedAsync(AttentionItem item, string? actor)
+        {
+            var who = actor ?? "Someone";
+
+            return RecordAsync(new ActivityEvent
+            {
+                InstanceId = item.InstanceId,
+                ManagedItemId = item.ManagedItemId,
+                ItemTitle = item.ItemTitle,
+                Category = ActivityCategory.Change,
+                EventType = item.Snooze != null ? ActivityEventTypes.AttentionSnoozed : ActivityEventTypes.AttentionUnsnoozed,
+                Status = RequestState.NotRunning,
+                Title = item.Snooze != null
+                    ? $"{who} snoozed \"{item.Title}\" until {item.Snooze.Until.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
+                    : $"{who} ended the snooze of \"{item.Title}\"",
+                Detail = item.Detail,
+                Actor = actor
+            });
+        }
+
+        /// <summary>
         /// The display name of the principal behind a request, where it can be found
         /// </summary>
         public async Task<string?> ResolveActorAsync(AuthContext? authContext)

@@ -434,10 +434,152 @@ namespace Certify.Server.Hub.Api.Services.Activity
                 items.AddRange(await GetInstanceAttentionAsync(instances, filter.InstanceId, now));
             }
 
+            await ApplySnoozesAsync(items, now);
+
             return items
                 .OrderBy(i => SeverityRank(i.Severity))
                 .ThenByDescending(i => i.Since ?? DateTimeOffset.MinValue)
                 .ToList();
+        }
+
+        /// <summary>
+        /// Mark the items someone has snoozed. A snooze ends early once its item is more severe than when it was snoozed.
+        /// </summary>
+        private async Task ApplySnoozesAsync(List<AttentionItem> items, DateTimeOffset now)
+        {
+            try
+            {
+                var snoozes = await _store.GetAttentionSnoozesAsync(now);
+
+                foreach (var item in items)
+                {
+                    if (!snoozes.TryGetValue(item.Key, out var snooze))
+                    {
+                        continue;
+                    }
+
+                    if (SnoozeApplies(item, snooze, now))
+                    {
+                        item.Snooze = snooze;
+                    }
+                    else
+                    {
+                        await _store.RemoveAttentionSnoozeAsync(item.Key);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // everything is shown rather than nothing
+                _logger?.LogWarning(ex, "Could not read attention snoozes.");
+            }
+        }
+
+        /// <summary>
+        /// Whether a snooze still keeps its item out of the list
+        /// </summary>
+        internal static bool SnoozeApplies(AttentionItem item, AttentionSnooze snooze, DateTimeOffset now)
+            => snooze.Until > now && SeverityRank(item.Severity) >= SeverityRank(snooze.Severity);
+
+        /// <summary>
+        /// The longest an attention item can be snoozed for
+        /// </summary>
+        internal static readonly TimeSpan MaxSnooze = TimeSpan.FromDays(90);
+
+        /// <summary>
+        /// Snooze an attention item until a time, or end its snooze when no time is given. The caller must be able to
+        /// see the item and change what it is about: the certificate, or for an instance entry the instance. Returns the
+        /// item changed, for the activity record.
+        /// </summary>
+        public async Task<(Certify.Models.Config.ActionResult Result, AttentionItem? Item)> SetAttentionSnoozeAsync(AttentionSnoozeRequest request, AuthContext? authContext, string? actor)
+        {
+            if (string.IsNullOrWhiteSpace(request?.Key))
+            {
+                return (new Certify.Models.Config.ActionResult("An attention item key is required.", false), null);
+            }
+
+            var now = DateTimeOffset.UtcNow;
+
+            if (request.Until.HasValue && (request.Until.Value <= now || request.Until.Value > now + MaxSnooze))
+            {
+                return (new Certify.Models.Config.ActionResult($"A snooze must end in the future, within {MaxSnooze.TotalDays} days.", false), null);
+            }
+
+            var item = (await GetAttentionItemsAsync(new HubViewFilter(), authContext)).FirstOrDefault(i => i.Key == request.Key);
+
+            if (item == null)
+            {
+                return (new Certify.Models.Config.ActionResult("That item no longer needs attention, or is not one you can see.", false), null);
+            }
+
+            if (!await CanSnoozeAsync(item, authContext))
+            {
+                return (new Certify.Models.Config.ActionResult("You do not have permission to snooze this item.", false), null);
+            }
+
+            if (request.Until.HasValue)
+            {
+                item.Snooze = new AttentionSnooze
+                {
+                    Key = item.Key,
+                    Until = request.Until.Value,
+                    Severity = item.Severity,
+                    Snoozed = now,
+                    SnoozedBy = actor
+                };
+
+                await _store.SetAttentionSnoozeAsync(item.Snooze);
+            }
+            else
+            {
+                item.Snooze = null;
+                await _store.RemoveAttentionSnoozeAsync(item.Key);
+            }
+
+            return (new Certify.Models.Config.ActionResult(request.Until.HasValue ? "Snoozed" : "Snooze ended", true), item);
+        }
+
+        /// <summary>
+        /// Whether the caller may change what an attention item is about: update the certificate, or the instance
+        /// </summary>
+        private async Task<bool> CanSnoozeAsync(AttentionItem item, AuthContext? authContext)
+        {
+            if (item.ManagedItemId != null)
+            {
+                var itemScope = await ResourceScope.Resolve(_client, authContext, ResourceTypes.ManagedItem, StandardResourceActions.ManagedItemUpdate);
+
+                if (itemScope.IsUnrestricted || !itemScope.HasAction)
+                {
+                    return itemScope.HasAction;
+                }
+
+                var managedItem = _stateProvider.GetManagedInstanceItems().Values
+                    .Where(i => string.Equals(i.InstanceId, item.InstanceId, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(i => i.Items ?? [])
+                    .FirstOrDefault(i => string.Equals(i.Id, item.ManagedItemId, StringComparison.OrdinalIgnoreCase));
+
+                if (managedItem == null)
+                {
+                    return false;
+                }
+
+                var tags = itemScope.RequiresTags
+                    ? HubItemTags.ForItem(await HubItemTags.GetAllItemTags(_client, TaggedItemTypes.ManagedCertificate), item.InstanceId, item.ManagedItemId)
+                    : [];
+
+                return itemScope.Permits(tags, managedItem.GetCertificateIdentifiers().Select(i => i.Value));
+            }
+
+            var instanceScope = await ResourceScope.Resolve(_client, authContext, ResourceTypes.ManagedInstance, StandardResourceActions.ManagementHubInstanceUpdate);
+
+            if (!instanceScope.HasAction)
+            {
+                return false;
+            }
+
+            var instancesInScope = await GetInstanceIdsInScopeAsync(instanceScope);
+
+            return instancesInScope == null || (item.InstanceId != null && instancesInScope.Contains(item.InstanceId));
         }
 
         /// <summary>

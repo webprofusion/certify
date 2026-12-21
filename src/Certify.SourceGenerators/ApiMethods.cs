@@ -1704,6 +1704,23 @@ namespace Certify.SourceGenerators
                 },
                 new()
                 {
+                    // snoozing hides the entry for everyone, so the hub also requires the right to update the
+                    // certificate (or for an instance entry, the instance) it is about
+                    OperationName = "SnoozeAttentionItem",
+                    OperationMethod = HttpPost,
+                    Comment = "Snooze an entry needing attention until a time, or end its snooze when no time is given",
+                    UseManagementAPI = true,
+                    PublicAPIController = "Activity",
+                    PublicAPIRoute = "attention/snooze",
+                    ReturnType = actionResultTypeName,
+                    Params = new Dictionary<string, string>
+                    {
+                        { "request", "Certify.Models.Hub.AttentionSnoozeRequest" }
+                    },
+                    RequiredPermissions = [new(ResourceTypes.ManagedItem, StandardResourceActions.ManagedItemList)]
+                },
+                new()
+                {
                     OperationName = "GetUpcomingRenewals",
                     OperationMethod = HttpPost,
                     Comment = "Get the renewals planned over the coming days, and certificates expiring before a renewal is planned",
