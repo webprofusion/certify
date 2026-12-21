@@ -265,6 +265,15 @@ namespace Certify.Management
 
             EnterRequestStage(managedCertificate, RequestStage.Deployment);
 
+            // a standard request only stores its final outcome once post-request tasks finish, so a newly issued
+            // certificate would otherwise exist only in memory while tasks run. Tasks that ask the Management Hub or
+            // local API to export the certificate (such as pull-based deployments like Aruba ClearPass) read the item
+            // from the data store and would otherwise deploy the previous certificate
+            if (!isFinalRequestStage && IsPrimaryCertificateRequestSuccessful(requestResult))
+            {
+                await PersistManagedCertificateBeforePostRequestTasks(managedCertificate);
+            }
+
             var results = await PerformTaskList(log, isPreviewOnly: false, skipDeferredTasks: true, requestResult, managedCertificate.PostRequestTasks, forceTaskExecute: false, evaluateAgainstPrimaryRequestStatus: true,
                 reportTaskProgress: (msg, state) => ReportProgress(progress, new RequestProgressState(state, msg, managedCertificate), logThisEvent: false));
 
@@ -322,6 +331,34 @@ namespace Certify.Management
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Persist the updated managed certificate details to the data store before post-request deployment tasks run,
+        /// without broadcasting a premature final request status.
+        /// </summary>
+        private async Task PersistManagedCertificateBeforePostRequestTasks(ManagedCertificate managedCertificate)
+        {
+            if (_itemManager == null || managedCertificate == null || ManagedCertificate.IsExternalItemId(managedCertificate.Id))
+            {
+                return;
+            }
+
+            try
+            {
+                // the renewal plan is derived state recalculated whenever the item is fetched, it is not stored with the item
+                managedCertificate.RenewalPlan = null;
+
+                await _itemManager.Update(managedCertificate);
+            }
+            catch (Exception exp)
+            {
+                _serviceLog?.Error(exp, "Failed to persist updated managed certificate {name} [{id}] before running post-request deployment tasks.", managedCertificate.Name, managedCertificate.Id);
+            }
+            finally
+            {
+                managedCertificate.RenewalPlan = RenewalScheduleCalculator.CalculateNextRenewalAttempt(managedCertificate, GetRenewalPrefs());
+            }
         }
 
 
