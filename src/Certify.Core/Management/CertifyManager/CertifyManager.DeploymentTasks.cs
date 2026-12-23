@@ -410,6 +410,7 @@ namespace Certify.Management
         {
             PowershellExecutionPolicy = _serverConfig.PowershellExecutionPolicy,
             UseModernPFXAlgs = CoreAppSettings.Current.UseModernPFXAlgs,
+            RefuseChangedSshHostKeys = CoreAppSettings.Current.RefuseChangedSshHostKeys,
             IsManagementHubAvailable = IsManagementHubAvailable(),
             IsManagementHub = _isMgtmHubBackend || _isDirectMgmtHubBackend || _serverConfig.IsManagementHub,
             HubAssignedInstanceId = _serverConfig.HubAssignedInstanceId,

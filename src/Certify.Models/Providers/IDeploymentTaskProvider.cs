@@ -19,6 +19,11 @@ namespace Certify.Providers.DeploymentTasks
         public bool UseModernPFXAlgs { get; set; }
 
         /// <summary>
+        /// If true, SSH tasks refuse a server whose host key has changed, rather than reporting a warning (as per the RefuseChangedSshHostKeys preference)
+        /// </summary>
+        public bool RefuseChangedSshHostKeys { get; set; }
+
+        /// <summary>
         /// True if this instance is a Management Hub or is joined to one, so tasks which require the hub can run
         /// </summary>
         public bool IsManagementHubAvailable { get; set; }

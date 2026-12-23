@@ -205,6 +205,11 @@ namespace Certify.Management
         /// </summary>
         public bool EnableMerkleTreeBindingDeployment { get; set; }
 
+        /// <summary>
+        /// If true, SSH deployment tasks refuse to connect to a server whose host key is not the one remembered for it. Otherwise they connect and report a warning
+        /// </summary>
+        public bool RefuseChangedSshHostKeys { get; set; }
+
         public bool EnableIssuerCache { get; set; }
 
         /// <summary>
@@ -300,6 +305,7 @@ namespace Certify.Management
 
             CoreAppSettings.Current.StoreCertificateIntermediates = prefs.StoreCertificateIntermediates;
             CoreAppSettings.Current.EnableMerkleTreeBindingDeployment = prefs.EnableMerkleTreeBindingDeployment;
+            CoreAppSettings.Current.RefuseChangedSshHostKeys = prefs.RefuseChangedSshHostKeys;
 
             CoreAppSettings.Current.DisableARIChecks = prefs.DisableARIChecks;
 
@@ -362,6 +368,7 @@ namespace Certify.Management
                 DefaultACMERetryInterval = CoreAppSettings.Current.DefaultACMERetryInterval,
                 StoreCertificateIntermediates = CoreAppSettings.Current.StoreCertificateIntermediates,
                 EnableMerkleTreeBindingDeployment = CoreAppSettings.Current.EnableMerkleTreeBindingDeployment,
+                RefuseChangedSshHostKeys = CoreAppSettings.Current.RefuseChangedSshHostKeys,
                 CertificateManagers = CoreAppSettings.Current.CertificateManagers,
                 MaintenanceWindows = CoreAppSettings.Current.MaintenanceWindows,
                 DefaultMaintenanceWindowId = CoreAppSettings.Current.DefaultMaintenanceWindowId,
@@ -402,6 +409,7 @@ namespace Certify.Management
             prefs.RenewalIntervalMode = update.RenewalIntervalMode;
             prefs.StoreCertificateIntermediates = update.StoreCertificateIntermediates;
             prefs.EnableMerkleTreeBindingDeployment = update.EnableMerkleTreeBindingDeployment;
+            prefs.RefuseChangedSshHostKeys = update.RefuseChangedSshHostKeys;
             prefs.UseModernPFXAlgs = update.UseModernPFXAlgs;
             prefs.WindowsKeyStorageProvider = update.WindowsKeyStorageProvider;
 

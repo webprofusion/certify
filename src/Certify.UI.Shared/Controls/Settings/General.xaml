@@ -294,6 +294,11 @@
                                             Margin="0,4,0,0"
                                             Content="Enable IIS Binding Deployment for Merkle Tree Certificates"
                                             IsChecked="{Binding Prefs.EnableMerkleTreeBindingDeployment}" />
+                                        <CheckBox
+                                            x:Name="RefuseChangedSshHostKeys"
+                                            Margin="0,4,0,0"
+                                            Content="Refuse SSH Connections if Host Key Has Changed (otherwise a warning is reported)"
+                                            IsChecked="{Binding Prefs.RefuseChangedSshHostKeys}" />
 
 
                                     </StackPanel>
