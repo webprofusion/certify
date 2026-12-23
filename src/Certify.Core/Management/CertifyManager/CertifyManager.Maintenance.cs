@@ -966,8 +966,8 @@ namespace Certify.Management
         }
 
         /// <summary>
-        /// Remove superseded PFX files: in each asset folder, those older than the newest few, other than the current
-        /// certificate of a managed certificate. Managed certificates with the same primary identifier share a folder, so a
+        /// Remove superseded PFX files, and the credential list stored with any of them: in each asset folder, those older
+        /// than the newest few, other than the current certificate of a managed certificate. Managed certificates with the same primary identifier share a folder, so a
         /// folder's newest files can all belong to other items while an older file is still the current certificate of another.
         /// </summary>
         /// <param name="assetPath">folder to clean up, including subfolders</param>
@@ -982,6 +982,12 @@ namespace Certify.Management
                 try
                 {
                     System.IO.File.Delete(f);
+
+                    var credentialListPath = Certify.Shared.Core.Utils.PKI.MerkleTreeCertificates.GetCredentialListPath(f);
+                    if (credentialListPath != null)
+                    {
+                        System.IO.File.Delete(credentialListPath);
+                    }
                 }
                 catch { }
             }

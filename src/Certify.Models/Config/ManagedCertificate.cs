@@ -454,6 +454,11 @@ namespace Certify.Models
         public string? CurrentOrderUri { get; set; }
 
         /// <summary>
+        /// Optional certificates still to be fetched for the current certificate, or null if there are none
+        /// </summary>
+        public PendingOptionalCertificates? PendingOptionalCertificates { get; set; }
+
+        /// <summary>
         /// If true, pre/post request tasks will run for renewal but the certificate order won't be performed (used for testing).
         /// </summary>
         public bool? SkipCertificateRequest { get; set; } = false;
@@ -795,6 +800,7 @@ namespace Certify.Models
 
             managedCert.LastRenewalStatus = null;
             managedCert.CurrentOrderUri = null;
+            managedCert.PendingOptionalCertificates = null;
             managedCert.CertificatePath = null;
             managedCert.CertificateKeyType = null;
             managedCert.CertificateIssuer = null;

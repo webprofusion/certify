@@ -2084,8 +2084,86 @@ namespace Certify.Providers.ACME.Anvil
             {
                 IsSuccess = true,
                 Result = primaryCertOutputFile,
-                SupportingData = cert
+                SupportingData = cert,
+                OptionalCertificateUris = Certify.Shared.Core.Utils.PKI.CertUtils.IsMerkleTreeCertificate(cert)
+                    ? await StoreMerkleTreeCredential(log, orderContext, certificateChain, primaryCertOutputFile, preferredChain)
+                    : null
             };
+        }
+
+        /// <summary>
+        /// Store a standalone Merkle Tree Certificate as a PEM credential list alongside its PFX, which can't hold the
+        /// certificate properties or the landmark-relative certificate. The order is already complete, so a failure is only logged
+        /// </summary>
+        /// <returns>URLs of the optional certificates to add to the list once they are available, if any</returns>
+        private async Task<List<string>> StoreMerkleTreeCredential(ILog log, IOrderContext orderContext, CertificateChain certificateChain, string certificatePath, string preferredChain)
+        {
+            var credentialListPath = Certify.Shared.Core.Utils.PKI.MerkleTreeCertificates.GetCredentialListPath(certificatePath);
+
+            if (credentialListPath == null)
+            {
+                return null;
+            }
+
+            var properties = certificateChain.Properties;
+            var optionalAlternates = certificateChain.OptionalAlternates;
+
+            try
+            {
+                // properties are only requested once we know this is a Merkle Tree Certificate, other orders don't need them
+                var chainWithProperties = await orderContext.Download(preferredChain, includeProperties: true);
+
+                if (chainWithProperties.Certificate.ToDer().SequenceEqual(certificateChain.Certificate.ToDer()))
+                {
+                    properties = chainWithProperties.Properties;
+                    optionalAlternates = optionalAlternates.Union(chainWithProperties.OptionalAlternates).ToList();
+                }
+                else
+                {
+                    log?.Warning("The CA returned a different certificate when asked for the certificate properties, the certificate will be stored without them.");
+                }
+            }
+            catch (Exception exp)
+            {
+                log?.Warning($"The certificate properties could not be downloaded, the certificate will be stored without them: {exp.Message}");
+            }
+
+            try
+            {
+                File.WriteAllText(credentialListPath, Certify.Shared.Core.Utils.PKI.MerkleTreeCertificates.FormatCredential(properties, GetCertificatesAsPem(certificateChain)));
+            }
+            catch (Exception exp)
+            {
+                log?.Warning($"The Merkle Tree Certificate could not be stored as a PEM credential list: {exp.Message}");
+                return null;
+            }
+
+            return optionalAlternates.Select(u => u.AbsoluteUri).ToList();
+        }
+
+        private static List<string> GetCertificatesAsPem(CertificateChain chain) => new[] { chain.Certificate }.Concat(chain.Issuers).Select(c => c.ToPem()).ToList();
+
+        public async Task<OptionalCertificateResult> GetOptionalCertificate(string orderId, string certificateUri)
+        {
+            try
+            {
+                var result = await _acme.Order(new Uri(orderId)).DownloadOptionalAlternate(new Uri(certificateUri));
+
+                return new OptionalCertificateResult
+                {
+                    Properties = result.Chain?.Properties,
+                    Certificates = result.Chain == null ? new List<string>() : GetCertificatesAsPem(result.Chain),
+                    RetryAfterSeconds = result.RetryAfter
+                };
+            }
+            catch (AcmeRequestException exp)
+            {
+                return new OptionalCertificateResult { ErrorMessage = exp.Error?.Detail ?? exp.Message, RetryAfterSeconds = exp.RetryAfter };
+            }
+            catch (Exception exp)
+            {
+                return new OptionalCertificateResult { ErrorMessage = exp.Message };
+            }
         }
 
         private byte[] GetCACertsFromStore(System.Security.Cryptography.X509Certificates.StoreName storeName)

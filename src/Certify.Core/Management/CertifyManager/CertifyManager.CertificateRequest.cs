@@ -1503,6 +1503,15 @@ namespace Certify.Management
                         managedCertificate.CertificateThumbprintHash = certInfo.Thumbprint;
                         managedCertificate.CertificateRevoked = false;
 
+                        managedCertificate.PendingOptionalCertificates = certRequestResult.OptionalCertificateUris?.Any() == true
+                            ? new PendingOptionalCertificates
+                            {
+                                OrderUri = pendingOrder.OrderUri,
+                                AccountStorageKey = caAccount.StorageKey,
+                                CertificateUris = certRequestResult.OptionalCertificateUris
+                            }
+                            : null;
+
                         managedCertificate.ARICertificateId = Certify.Shared.Core.Utils.PKI.CertUtils.GetARICertIdBase64(certInfo);
                         managedCertificate.CertificateCurrentCA = managedCertificate.LastAttemptedCA;
                         RecordCurrentCertificateDetails(managedCertificate, certInfo);

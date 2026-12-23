@@ -352,18 +352,22 @@ namespace Certify.Management
         /// <returns></returns>
         public async Task<ManagedCertificate> UpdateManagedCertificate(ManagedCertificate managedCert)
         {
-            // migration state is only changed by the migration stages, which act on the source too, so a saved edit keeps
-            // whatever is stored rather than what the client sent
+            // migration state is only changed by the migration stages, which act on the source too, and pending optional
+            // certificates only by certificate requests and the task which fetches them, so a saved edit keeps whatever is
+            // stored rather than what the client sent
             if (!string.IsNullOrEmpty(managedCert.Id) && !ManagedCertificate.IsExternalItemId(managedCert.Id))
             {
-                managedCert.MigrationInfo = (await _itemManager.GetById(managedCert.Id))?.MigrationInfo;
+                var storedItem = await _itemManager.GetById(managedCert.Id);
+
+                managedCert.MigrationInfo = storedItem?.MigrationInfo;
+                managedCert.PendingOptionalCertificates = storedItem?.PendingOptionalCertificates;
             }
 
             return await StoreManagedCertificate(managedCert);
         }
 
         /// <summary>
-        /// Store the item as given, including its migration state
+        /// Store the item as given, including its migration state and pending optional certificates
         /// </summary>
         private async Task<ManagedCertificate> StoreManagedCertificate(ManagedCertificate managedCert)
         {

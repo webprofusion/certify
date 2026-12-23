@@ -32,6 +32,13 @@ namespace Certify.Models.Providers
 
         Task<ProcessStepResult> CompleteCertificateRequest(ILog log, ManagedCertificate managedCertificate, string orderId, string pwd, string preferredChain, string defaultKeyType, bool useModernPFXBuildAlgs, bool caRequiresCN, bool strictOrderIdentifiers);
 
+        /// <summary>
+        /// Fetch an optional certificate offered with a completed order, which the CA may not have available yet
+        /// </summary>
+        /// <param name="orderId">The order it was offered with</param>
+        /// <param name="certificateUri">One of the <see cref="ProcessStepResult.OptionalCertificateUris"/> of the order</param>
+        Task<OptionalCertificateResult> GetOptionalCertificate(string orderId, string certificateUri);
+
         Task<StatusMessage> RevokeCertificate(ILog log, ManagedCertificate managedCertificate);
 
         Task<ActionResult<AccountDetails>> ChangeAccountKey(ILog log, string newKeyPEM = null, string newKeyType = null);

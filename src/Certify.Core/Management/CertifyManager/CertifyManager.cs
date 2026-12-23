@@ -573,6 +573,9 @@ namespace Certify.Management
             // process external subscription polls, pending deployments, and queued push notifications
             await PerformSubscriptionTasks(cancellationToken);
 
+            // fetch optional certificates which were not available when their order completed
+            await PerformOptionalCertificateTasks(cancellationToken);
+
             // perform managed challenge cleanup tasks (if any)
             _ = PerformManagedChallengeCleanup();
 

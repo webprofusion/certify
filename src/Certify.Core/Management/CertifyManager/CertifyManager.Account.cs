@@ -549,7 +549,7 @@ namespace Certify.Management
         /// </summary>
         /// <param name="storageKey"></param>
         /// <returns></returns>
-        public async Task<(AccountDetails account, CertificateAuthority certAuthority, IACMEClientProvider acmeProvider)> GetAccountAndACMEProvider(string storageKey)
+        public virtual async Task<(AccountDetails account, CertificateAuthority certAuthority, IACMEClientProvider acmeProvider)> GetAccountAndACMEProvider(string storageKey)
         {
             var accounts = await GetAccountRegistrations();
 
